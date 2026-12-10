@@ -440,6 +440,24 @@ actively-assessed proxy).
    `visible` on all sampled photos (covariate per finding 13), fit, and score
    against V1/V2.
 
+### 16. Selftest on the provisional check set (2026-12-10)
+First `selftest` runs (`checkset.v0-provisional`, 20 photos, standard profile,
+question-first, RTX 3060; 54 pairs × 2 orders, ~5 min). Deterministic: the
+two runs agree exactly on the shared pairs.
+- Known-answer accuracy 1.00 in both orders on stories, roof cover and
+  condition; zero order flips; swap gap 0.000 on the traits, 0.052 on
+  condition.v2. Condition held even with the run-down picks judged weak by
+  eye: the model ranked all four below the four well-kept houses.
+- **Trait questions break ties by slot.** With no right answer (two 1-story or
+  two 2-story houses), "Which house has two stories?" went to Image B on all
+  four control pairs (first bias −0.50); roof controls swung both ways (−0.50
+  to +0.38). On condition.v2, 12 control pairs: +0.03. So the slot preference
+  belongs to the untuned trait wording (finding 3: bias depends on the
+  prompt), not to the configuration.
+- **Decision:** the first-bias rule gates only ranking (scale) groups, which
+  get every same-label pair as a control; trait groups gate on accuracy,
+  flips and swap gap and report their bias as information.
+
 **Principle: lay-judge parity.** The question must be answerable by an
 untrained person (an office "player"), not just a trained appraiser, because
 human answers to the *same* question are the validation set for the model. A

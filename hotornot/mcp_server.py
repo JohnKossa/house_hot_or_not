@@ -10,7 +10,7 @@ Tools never take arbitrary paths (a groups file must sit inside the campaign).
 
 Tool groups
   read     list_campaigns, campaign_status, get_scores, get_disagreements,
-           analyze -- no GPU, no writes
+           analyze, doctor -- no GPU, no writes
   control  pause, resume, stop, drain -- steer a running campaign
   start    init_campaign, start_run, import_judgments -- only with
            --allow-start: they spend GPU hours or change a campaign's data
@@ -238,6 +238,14 @@ def build_server(root: Path, allow_start: bool = False) -> MCPServer:
         if "tables" in res:
             res["tables"] = {k: v[:cap] for k, v in res["tables"].items()}
         return _clean(res)
+
+    @server.tool(annotations=READ)
+    @_stdout_to_stderr
+    def doctor() -> dict[str, Any]:
+        """Check this machine (GPU, VRAM, 4-bit support, disk, cached model weights) and
+        recommend a hardware profile. Offline; loads no model."""
+        from .doctor import diagnose
+        return _clean(diagnose())
 
     # -- control ---------------------------------------------------------------------------
 

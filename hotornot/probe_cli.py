@@ -148,6 +148,31 @@ def _campaign_cmd(args, log) -> dict:
         return {"reason": reason, "usage": usage(store, load_spec(store, cfg["name"]))}
     if args.cmd == "analyze":
         return _analyze(args, log)
+    if args.cmd == "doctor":
+        from .doctor import diagnose, report
+        d = diagnose()
+        log(report(d))
+        return d
+    if args.cmd == "selftest":
+        from .selftest import default_checkset, run_selftest
+        cs = args.checkset or default_checkset()
+        if cs is None:
+            raise LookupError("no check set is bundled with this install; pass --checkset FOLDER")
+        out = run_selftest(cs, args.profile, out_dir=args.out, log=log)
+        if args.record_reference:
+            from .selftest import record_reference
+            record_reference(cs, out)
+            log(f"recorded as the {args.profile} reference in {cs / 'manifest.json'}")
+        if not out["passed"]:
+            out["_exit"] = 1
+        return out
+    if args.cmd == "checkset-build":
+        from .selftest import build_checkset
+        ung = tuple(x.strip() for x in args.ungated.split(",") if x.strip())
+        m = build_checkset(args.candidates, args.out, args.version, ung)
+        log(f"wrote {len(m['photos'])} photos + manifest.json to {args.out} "
+            f"(groups: {', '.join(f'{g}{'' if s['gated'] else ' (ungated)'}' for g, s in m['groups'].items())})")
+        return {"out": str(args.out), **m}
 
     from .runtime import load_spec, send_control, status
     cfg, _ = _load_cfg(args)
@@ -373,10 +398,29 @@ def main(argv=None) -> int:
                      help="merge-candidates: p at or above this = indistinguishable")
     p20.add_argument("--top", type=int, default=15, help="rows shown in the text report")
 
+    p21 = jflag(sub.add_parser("doctor", help="check this machine (GPU, VRAM, 4-bit, disk, cached weights) "
+                                              "and recommend a profile; offline"))
+    p22 = jflag(sub.add_parser("selftest", help="run the bundled check set: setup correct? ordering preference? "
+                                                "(a few minutes on GPU)"))
+    p22.add_argument("--profile", default="standard")
+    p22.add_argument("--checkset", type=Path, default=None,
+                     help="check set folder (default: the one bundled with the program)")
+    p22.add_argument("--out", type=Path, default=None, help="results folder (default ~/.hotornot/selftest)")
+    p22.add_argument("--record-reference", action="store_true",
+                     help="store this run in the check set's manifest as the reference for its profile "
+                          "(for whoever maintains the check set)")
+    p23 = jflag(sub.add_parser("checkset-build", help="build a check set from picked candidates: neutral "
+                                                      "names, metadata stripped, manifest"))
+    p23.add_argument("--candidates", type=Path, required=True, help="CSV with group, label, role, photo")
+    p23.add_argument("--out", type=Path, required=True)
+    p23.add_argument("--version", required=True, help="e.g. checkset.v1")
+    p23.add_argument("--ungated", default="", help="groups reported but not required to pass, comma list")
+
     args = ap.parse_args(argv)
 
     campaign_cmds = ("campaign-new", "campaign-init", "campaign-run", "campaign-import",
-                     "campaign-control", "campaign-status", "analyze")
+                     "campaign-control", "campaign-status", "analyze", "doctor", "selftest",
+                     "checkset-build")
     if args.cmd in campaign_cmds:
         import sys
         as_json = bool(getattr(args, "json", False))
@@ -394,9 +438,10 @@ def main(argv=None) -> int:
             if isinstance(e, known):
                 raise SystemExit(str(e))
             raise
+        code = out.pop("_exit", 0) if isinstance(out, dict) else 0
         if as_json:
-            print(json.dumps({"ok": True, **out}, indent=2, default=str))
-        return 0
+            print(json.dumps({"ok": code == 0, **out}, indent=2, default=str))
+        return code
 
     if args.cmd == "one":
         _resolve_defaults(args)

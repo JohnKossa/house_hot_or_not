@@ -188,7 +188,7 @@ uv run python -m hotornot.probe_cli analyze merge-candidates  $c --by neighborho
 | `groups` | mean score per group; `se` = measurement error of these houses' mean, `se_population` adds sampling of houses within the group; cross-group links; flags for groups joined only by a bridge or not at all (not comparable) |
 | `hierarchy` | refit of the raw comparisons as level effects + parcel deviation, variance components by EM; thin groups borrow strength from their parent |
 | `head-to-head` | per pair of groups: how often a house from one was judged better, cross-group comparisons only, first-slot bias removed |
-| `compare-groupings` | share of score variance each grouping explains (eta², omega², omega² / score reliability) |
+| `compare-groupings` | share of score variance each grouping explains (etaÂ², omegaÂ², omegaÂ² / score reliability) |
 | `merge-candidates` | adjacent groups whose population means can't be told apart (calibrated: ~5% false rejections at p < 0.05 in `tests/analysis_check.py`) |
 
 Every campaign command and `analyze` take `--json`: stdout is then one JSON
@@ -229,3 +229,31 @@ Typical client config (adjust paths):
 A campaign can only be run by one process at a time: `campaign-run`, the app
 and `start_run` all refuse while another live process holds it.
 Check: `tests/mcp_check.py` (no GPU; includes a real stdio round trip).
+
+### Doctor and selftest
+
+```powershell
+uv run python -m hotornot.probe_cli doctor          # offline: GPU, VRAM, 4-bit, disk, cached weights -> profile
+uv run python -m hotornot.probe_cli selftest --profile standard   # ~5 min on GPU
+```
+
+`selftest` runs a small check set in both orders and passes when, per gated
+group: known-answer pairs are right in both orders (>= 0.90), answers rarely
+flip with the order (<= 0.10), the mean swap gap is < 0.10, and, on the
+ranking prompt, same-label control pairs show no first-slot preference
+(|bias| <= 0.15). On the trait questions that bias is reported but not gated:
+a pair with no right answer only shows how that wording breaks ties. The verdict
+separates a setup problem (wrong answers everywhere) from an ordering
+preference (right answers that depend on which photo is shown first).
+Results stay in `~/.hotornot/selftest/`.
+
+The check set is built from picked candidates with neutral names and all
+metadata stripped (no EXIF, GPS or capture date; no parcel ids):
+
+```powershell
+uv run python -m hotornot.probe_cli checkset-build --candidates data\checkset_candidates.csv `
+  --out hotornot\checkset --version checkset.v1      # --ungated condition while picks are provisional
+```
+
+The bundled set lives in `hotornot\checkset\` once the final picks are in;
+until then pass `--checkset FOLDER`. Check: `tests/selftest_check.py` (no GPU).

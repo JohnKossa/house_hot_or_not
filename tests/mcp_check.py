@@ -28,7 +28,7 @@ from hotornot.campaign import new_campaign  # noqa: E402
 from hotornot.mcp_server import build_server  # noqa: E402
 from hotornot.runtime import heartbeat_path, load_spec  # noqa: E402
 
-READ_TOOLS = {"list_campaigns", "campaign_status", "get_scores", "get_disagreements", "analyze"}
+READ_TOOLS = {"list_campaigns", "campaign_status", "get_scores", "get_disagreements", "analyze", "doctor"}
 CONTROL_TOOLS = {"pause", "resume", "stop", "drain"}
 START_TOOLS = {"init_campaign", "start_run", "import_judgments"}
 
