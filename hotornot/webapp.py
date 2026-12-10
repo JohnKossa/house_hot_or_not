@@ -332,6 +332,8 @@ def create_app(root: Path, token: str, allowed_hosts: Optional[set] = None,
             try:
                 import anyio
                 out = await anyio.to_thread.run_sync(lambda: fn(req, body or {}))
+                if isinstance(out, Response):
+                    return out
                 return JSONResponse(S.clean(out))
             except S.ServiceError as e:
                 return JSONResponse({"error": str(e)}, status_code=400)
@@ -372,6 +374,17 @@ def create_app(root: Path, token: str, allowed_hosts: Optional[set] = None,
     def r_scores(req, b):
         return S.get_scores(root, name_of(req), int(q(req, "limit", 20)), int(q(req, "offset", 0)),
                             q(req, "order", "best_first"))
+
+    def r_scores_csv(req, b):
+        import io
+        name = name_of(req)
+        df, _ = S.export_scores(root, name)
+        buf = io.StringIO()
+        df.to_csv(buf, index=False)
+        fname = f"scores_{name}_{time.strftime('%Y%m%d')}.csv"
+        return Response(("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fname}"',
+                                 "Cache-Control": "no-store"})
 
     def r_columns(req, b):
         return S.group_columns(root, name_of(req))
@@ -476,6 +489,7 @@ def create_app(root: Path, token: str, allowed_hosts: Optional[set] = None,
         Route("/api/campaigns/{name}", api(r_status)),
         Route("/api/campaigns/{name}/scores", api(r_scores)),
         Route("/api/campaigns/{name}/columns", api(r_columns)),
+        Route("/api/campaigns/{name}/scores.csv", api(r_scores_csv)),
         Route("/api/campaigns/{name}/analyze", api(r_analyze), methods=["POST"]),
         Route("/api/campaigns/{name}/control", api(r_control), methods=["POST"]),
         Route("/api/campaigns/{name}/start", api(r_start), methods=["POST"]),

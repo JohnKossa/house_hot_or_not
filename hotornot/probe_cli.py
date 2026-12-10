@@ -148,6 +148,15 @@ def _campaign_cmd(args, log) -> dict:
         return {"reason": reason, "usage": usage(store, load_spec(store, cfg["name"]))}
     if args.cmd == "analyze":
         return _analyze(args, log)
+    if args.cmd == "campaign-scores":
+        from .service import export_scores_csv
+        d = Path(args.dir).resolve()
+        out = export_scores_csv(d.parent, d.name, args.out)
+        log(f"wrote {out['parcels']:,} parcels to {out['file']}\n"
+            f"  {out['ranked']:,} ranked, {out['not_comparable_yet']:,} not comparable yet, "
+            f"{out['not_compared_yet']:,} not compared yet; from {out['comparisons']:,} comparisons\n"
+            f"  {out['note']}")
+        return out
     if args.cmd == "doctor":
         from .doctor import diagnose, report
         d = diagnose()
@@ -393,6 +402,11 @@ def main(argv=None) -> int:
     p15 = jflag(sub.add_parser("campaign-status", help="spec, usage, heartbeat and recent events"))
     p15.add_argument("campaign", help="campaign folder, or a campaign name in --store")
     p15.add_argument("--store", type=Path, default=None)
+    p25 = jflag(sub.add_parser("campaign-scores", help="export every parcel's score to CSV "
+                                                       "(rank, SE, status, CAMA columns, photo file)"))
+    p25.add_argument("dir", type=Path, help="campaign folder")
+    p25.add_argument("--out", type=Path, default=None,
+                     help="CSV path (default: the campaign's outputs folder, timestamped)")
     p20 = jflag(sub.add_parser("analyze", help="re-aggregate a campaign's comparisons by groupings (no GPU)"))
     p20.add_argument("tool", choices=["groups", "hierarchy", "head-to-head", "compare-groupings",
                                       "merge-candidates"])
@@ -434,7 +448,7 @@ def main(argv=None) -> int:
 
     campaign_cmds = ("campaign-new", "campaign-init", "campaign-run", "campaign-import",
                      "campaign-control", "campaign-status", "analyze", "doctor", "selftest",
-                     "checkset-build", "fetch-weights")
+                     "checkset-build", "fetch-weights", "campaign-scores")
     if args.cmd in campaign_cmds:
         import sys
         as_json = bool(getattr(args, "json", False))

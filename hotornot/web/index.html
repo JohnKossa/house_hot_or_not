@@ -534,7 +534,8 @@ async function viewCampaign(name) {
     <div class="row spread"><div><h1>${esc(name)}</h1><div id="sub" class="muted"></div></div><div id="pill"></div></div>
     <div class="metrics" id="metrics" style="margin-top:14px"></div>
     <div class="panel"><div class="row spread"><h2 style="margin:0">Run</h2><div class="row" id="ctl"></div></div><div id="ctlmsg" class="small"></div><div id="prog"></div></div>
-    <div class="panel"><div class="row spread"><h2 style="margin:0">Rankings</h2><span class="small muted">Higher = better on this campaign's question</span></div>
+    <div class="panel"><div class="row spread"><div><h2 style="margin:0">Rankings</h2><span class="small muted">Higher = better on this campaign's question</span></div>
+      <button id="dl-scores">Download all scores (CSV)</button></div><div id="dl-msg" class="small"></div>
       <div class="grid" style="margin-top:8px"><div><h3>Top</h3><div id="top"></div></div><div><h3>Bottom</h3><div id="bottom"></div></div></div></div>
     <div class="panel"><h2>Groups and neighborhoods</h2><div id="an"></div></div>
     <div class="panel"><h2>Recent activity</h2><div id="events"></div><div id="report"></div></div>`;
@@ -593,6 +594,25 @@ async function viewCampaign(name) {
     document.getElementById("events").innerHTML = table(st.recent_events.slice(0, 8).map((e) => ({when: e.created_at.replace("T", " ").replace("+00:00", " UTC"), event: e.event})), null, {empty: "No activity yet."});
     document.getElementById("report").innerHTML = st.init_report ? `<details><summary class="small">Setup report</summary><pre>${esc(st.init_report)}</pre></details>
       <p class="small muted">Results and analysis files: <code>${esc(st.outputs_dir)}</code></p>` : "";
+  };
+  document.getElementById("dl-scores").onclick = async (e) => {
+    const msg = document.getElementById("dl-msg");
+    e.target.disabled = true; msg.textContent = "Preparing the file…";
+    try {
+      const r = await fetch(`/api/campaigns/${enc}/scores.csv`, {headers: {"X-Hotornot-Token": TOKEN}});
+      if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error; } catch (x) { /* not JSON */ } throw new Error(m); }
+      const blob = await r.blob();
+      const fname = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || `scores_${name}.csv`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = fname;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      msg.textContent = `Saved ${fname} to your downloads. Every parcel is in it; rank and percentile cover comparable parcels (see the status column).`;
+      say(msg.textContent);
+    } catch (err) {
+      msg.innerHTML = `<span class="error">${esc(/no comparisons/.test(err.message) ? "No scores yet: they appear after the first comparisons." : err.message)}</span>`;
+    }
+    e.target.disabled = false;
   };
   let tick = 0;
   every(3000, async () => {

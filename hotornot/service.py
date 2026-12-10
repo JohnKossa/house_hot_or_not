@@ -161,6 +161,80 @@ def get_disagreements(root: Path, name: str, n: int = 20, min_visible: float = 0
                   "rows": A.records(ranked[keep].rename(columns={"folio_id": "parcel_id"}))})
 
 
+EXPORT_NOTE = (
+    "score: position on the campaign's question, higher = better (direction already applied). "
+    "se: uncertainty of the score. rank / percentile: among comparable parcels only (status 'ranked'). "
+    "Scores are relative to this campaign: not dollar values, grades or ages.")
+
+
+def export_scores(root: Path, name: str):
+    """Every parcel in the campaign, one row each, as a DataFrame plus a summary.
+
+    status: 'ranked' (in the main linked group: comparable, has a rank),
+    'not comparable yet' (only linked to a separate group of photos),
+    'not compared yet' (no comparisons). Parcels that share one photo share its score.
+    CAMA columns (grade, years, neighborhood, extras) are added when the campaign has an extract;
+    visible_p when the visibility check ran."""
+    import pandas as pd
+    _, cfg, store = open_campaign(root, name)
+    cd = _guard(A.CampaignData, store, cfg["name"])
+    f = cd.res.folio_scores()[["folio_id", "score", "se", "n_comparisons", "component"]]
+    df = cd.photos[["folio_id", "photo_sha256", "path"]].merge(f, on="folio_id", how="left")
+    main = df.component == 0
+    df["status"] = "not compared yet"
+    df.loc[df.score.notna() & ~main, "status"] = "not comparable yet"
+    df.loc[main, "status"] = "ranked"
+    df["rank"] = df.score.where(main).rank(ascending=False, method="min")
+    n_main = int(main.sum())
+    df["percentile"] = (df.score.where(main).rank(pct=True) * 100).round(1) if n_main else None
+    df["n_comparisons"] = df.n_comparisons.fillna(0).astype(int)
+
+    if cd.spec.screen_prompt_id:                     # visibility check, by photo
+        s = store.screens(prompt_id=cd.spec.screen_prompt_id)
+        if not s.empty:
+            s = s[s.judge_id == cd.spec.judge_id]
+            df["visible_p"] = df.photo_sha256.map(s.groupby("photo_sha256").p_yes.max()).round(3)
+
+    cama_cols = []
+    try:
+        seed = store.seed()
+        extra = pd.json_normalize(seed.extra_json.map(lambda x: json.loads(x) if x else {}))
+        seed = pd.concat([seed.drop(columns=["extra_json"]).reset_index(drop=True), extra], axis=1)
+        keep = [c for c in ("grade", "year_built", "effective_year", "effective_age", "neighborhood")
+                if c in seed.columns and seed[c].notna().any()]
+        keep += [c for c in extra.columns if c not in keep]
+        df = df.merge(seed[["folio_id", *keep]], on="folio_id", how="left")
+        cama_cols = keep
+    except LookupError:
+        pass                                          # photos-only campaign
+
+    df = df.rename(columns={"folio_id": "parcel_id", "path": "photo_file"})
+    df["score"] = df.score.round(4)
+    df["se"] = df.se.round(4)
+    cols = (["parcel_id", "rank", "percentile", "score", "se", "n_comparisons", "status"]
+            + (["visible_p"] if "visible_p" in df.columns else []) + cama_cols + ["photo_file"])
+    df = df.sort_values(["rank", "parcel_id"], na_position="last")[cols].reset_index(drop=True)
+    df["rank"] = df["rank"].astype("Int64")
+    summary = {"campaign": name, "scale": cd.spec.prompt_id, "judge": cd.spec.judge_id,
+               "parcels": int(len(df)), "ranked": n_main,
+               "not_comparable_yet": int((df.status == "not comparable yet").sum()),
+               "not_compared_yet": int((df.status == "not compared yet").sum()),
+               "comparisons": int((cd.c.source != "photo_dup").sum()), "cama_columns": cama_cols,
+               "note": EXPORT_NOTE}
+    return df, summary
+
+
+def export_scores_csv(root: Path, name: str, out: Optional[Path] = None) -> dict:
+    """Write the export as CSV (UTF-8 with BOM, so Excel opens it cleanly).
+    Default location: the campaign's outputs folder, timestamped."""
+    d = campaign_dir(root, name)
+    df, summary = export_scores(root, name)
+    out = Path(out) if out else d / "outputs" / f"scores_{name}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False, encoding="utf-8-sig")
+    return {**summary, "file": str(out)}
+
+
 def group_columns(root: Path, name: str) -> dict:
     """Columns available for grouping from the campaign's CAMA snapshot (none in photos-only)."""
     _, cfg, store = open_campaign(root, name)

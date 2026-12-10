@@ -322,13 +322,44 @@ using the command line `analyze` command (see
 
 ## 10. Getting results out
 
-- **In the app:** the campaign page shows the top and bottom ten, the group
-  analyses, and where the campaign's files are kept (its `outputs` folder).
+### Every parcel's score: Download all scores (CSV)
+
+On a campaign's page, click **Download all scores (CSV)** in the Rankings
+panel. The file goes to your browser's downloads folder and opens in Excel. It
+has one row per parcel in the campaign, best first. You can download it at any
+time, including while a run is going; it reflects every comparison made so
+far.
+
+| Column | Meaning |
+|---|---|
+| `parcel_id` | The parcel (the photo's file name) |
+| `rank` | 1 = best on the campaign's question. Only parcels with status *ranked* get a rank. |
+| `percentile` | 100 = best. Among ranked parcels only. |
+| `score` | Position on the question, higher = better. Relative to this campaign only. |
+| `se` | Uncertainty of the score. Two scores closer than about 2 × SE can't reliably be told apart. |
+| `n_comparisons` | How many times this photo was judged |
+| `status` | **ranked**: comparable with the rest. **not comparable yet**: only compared with a separate group of photos so far; the run adds linking comparisons. **not compared yet**: no comparisons yet. |
+| `visible_p` | Only if the visibility check ran: how clearly the house shows in the photo (0 to 1). Low values deserve a look at the photo. |
+| `grade`, `year_built`, `effective_age`, `neighborhood`, … | Only with a CAMA extract: your own columns, for sorting and filtering in Excel |
+| `photo_file` | The photo's full path, so you can open the photo behind any score |
+
+Parcels that share one photo (duplex halves, for example) share its score.
+
+From the command line, the same file:
+
+```powershell
+uv run python -m hotornot.probe_cli campaign-scores campaigns\my_county
+```
+
+This writes it to the campaign's `outputs` folder, or wherever `--out` says.
+
+### Other results
+
+- **In the app:** the campaign page also shows the top and bottom ten, the
+  group analyses, and where the campaign's files are kept (its `outputs`
+  folder).
 - **Analysis tables as CSV:** the command line `analyze` command writes a CSV
   and a JSON file to the campaign's `outputs` folder.
-- **Every parcel's score:** there's no one-click export yet. It's planned. For
-  now, IT staff can use the in-house assistant connection or the command line
-  (see [section 12](#12-for-it-staff-and-power-users)).
 - **Photos that disagree with your records** (CAMA campaigns): available
   through the in-house assistant connection (`get_disagreements`).
 
@@ -367,6 +398,7 @@ uv run python -m hotornot.probe_cli campaign-new  campaigns\my_county
 uv run python -m hotornot.probe_cli campaign-init campaigns\my_county
 uv run python -m hotornot.probe_cli campaign-run  campaigns\my_county --hours 4
 uv run python -m hotornot.probe_cli campaign-status  campaigns\my_county
+uv run python -m hotornot.probe_cli campaign-scores  campaigns\my_county --out scores.csv
 uv run python -m hotornot.probe_cli campaign-control campaigns\my_county pause --release-gpu
 uv run python -m hotornot.probe_cli campaign-import  campaigns\new --from campaigns\old\store.sqlite
 uv run python -m hotornot.probe_cli analyze groups campaigns\my_county --by neighborhood

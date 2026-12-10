@@ -152,6 +152,7 @@ uv run python -m hotornot.probe_cli campaign-run campaigns\my_county --max-calls
 
 # from another terminal
 uv run python -m hotornot.probe_cli campaign-status  campaigns\my_county
+uv run python -m hotornot.probe_cli campaign-scores  campaigns\my_county   # every parcel's score -> outputs\scores_*.csv
 uv run python -m hotornot.probe_cli campaign-control campaigns\my_county pause --release-gpu
 uv run python -m hotornot.probe_cli campaign-control campaigns\my_county resume
 uv run python -m hotornot.probe_cli campaign-control campaigns\my_county stop    # final fit, then exit
@@ -283,6 +284,7 @@ anywhere; the only network use is a model download you start yourself.
   estimate; review and create.
 - **Campaign dashboard**: live state and progress, start / pause (optionally
   freeing the GPU) / resume / finish batch / stop, top and bottom rankings,
+  **Download all scores (CSV)** (same file as `campaign-scores`),
   grouping analyses on CAMA columns, recent activity and the setup report.
 - **This computer**: the `doctor` report.
 

@@ -153,6 +153,32 @@ def main():
         finally:
             holder.kill()
             holder.wait()
+        print("6. download all scores")
+        r = c.get("/api/campaigns/web1/scores.csv")
+        ok(r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+           and "attachment" in r.headers.get("content-disposition", ""), "CSV served as a download")
+        ok(r.content.startswith(b"\xef\xbb\xbf"), "UTF-8 with BOM (opens cleanly in Excel)")
+        import io
+        df = pd.read_csv(io.BytesIO(r.content), encoding="utf-8-sig", dtype={"parcel_id": str})
+        ok(len(df) == 126 and df.parcel_id.is_unique, f"one row per parcel ({len(df)})")
+        ranked = df[df.status == "ranked"]
+        ok(len(ranked) == 120 and (df.status == "not comparable yet").sum() == 6 and df["rank"].isna().sum() == 6,
+           "120 ranked; the 6-photo island is 'not comparable yet' with no rank")
+        ok(ranked["rank"].min() == 1 and ranked.sort_values("rank").score.is_monotonic_decreasing,
+           "rank 1 = highest score, ranks follow the scores")
+        ok({"grade", "year_built", "neighborhood", "Style", "photo_file", "se", "percentile"} <= set(df.columns),
+           "CAMA columns, extra column, photo file, SE and percentile included")
+        ok(bare.get("/api/campaigns/web1/scores.csv").status_code == 401, "CSV needs the token too")
+        from hotornot.probe_cli import main as cli
+        out_csv = tmp / "exported.csv"
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()) as so, contextlib.redirect_stderr(io.StringIO()):
+            rc = cli(["campaign-scores", str(root / "web1"), "--out", str(out_csv), "--json"])
+        res = json.loads(so.getvalue())
+        same = pd.read_csv(out_csv, encoding="utf-8-sig", dtype={"parcel_id": str})
+        ok(rc == 0 and res["ranked"] == 120 and len(same) == 126 and same.equals(df),
+           "campaign-scores command writes the same file")
+
         ok(c.get("/api/jobs/nope").status_code == 400, "unknown job: 400")
         ok(c.get("/api/campaigns/zzz").status_code == 400, "unknown campaign: 400")
 
