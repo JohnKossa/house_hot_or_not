@@ -194,3 +194,38 @@ uv run python -m hotornot.probe_cli analyze merge-candidates  $c --by neighborho
 Every campaign command and `analyze` take `--json`: stdout is then one JSON
 document (`{"ok": true, ...}` or `{"ok": false, "error": ...}`, exit code 2),
 and human-readable logs go to stderr.
+
+### MCP server (for an in-house LLM)
+
+`hotornot.mcp_server` exposes campaigns to any MCP-capable assistant over
+stdio on the same machine; nothing listens on the network. It only sees the
+campaign folders directly under `--root`, addressed by folder name.
+
+```powershell
+uv run python -m hotornot.mcp_server --root campaigns                # read + control tools
+uv run python -m hotornot.mcp_server --root campaigns --allow-start  # + init / start_run / import
+```
+
+| group | tools | default |
+|---|---|---|
+| read (no GPU, no writes) | `list_campaigns`, `campaign_status`, `get_scores`, `get_disagreements`, `analyze` | on |
+| control | `pause` (optionally releasing the GPU), `resume`, `stop`, `drain` | on |
+| start | `init_campaign`, `start_run` (background run; refuses if one is active), `import_judgments` | `--allow-start` |
+
+Typical client config (adjust paths):
+
+```json
+{
+  "mcpServers": {
+    "hotornot": {
+      "command": "uv",
+      "args": ["run", "--directory", "C:\path\to\house_hot_or_not",
+               "python", "-m", "hotornot.mcp_server", "--root", "C:\path\to\campaigns"]
+    }
+  }
+}
+```
+
+A campaign can only be run by one process at a time: `campaign-run`, the app
+and `start_run` all refuse while another live process holds it.
+Check: `tests/mcp_check.py` (no GPU; includes a real stdio round trip).

@@ -188,6 +188,58 @@ def heartbeat_path(store: Store, campaign_id: str) -> Path:
     return store.path.parent / f"{campaign_id}.heartbeat.json"
 
 
+class AlreadyRunning(RuntimeError):
+    """Another live process is running this campaign."""
+
+
+def pid_alive(pid) -> bool:
+    """True if a process with this id exists. On Windows this must not use
+    os.kill(pid, 0): there, any signal other than CTRL_C/CTRL_BREAK terminates
+    the process."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259          # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def active_runner(store: Store, campaign_id: str) -> Optional[int]:
+    """pid of a live process that holds this campaign (state running or paused
+    in the heartbeat), else None. A heartbeat left 'running' by a killed
+    process doesn't count."""
+    hb = heartbeat_path(store, campaign_id)
+    if not hb.exists():
+        return None
+    try:
+        beat = json.loads(hb.read_text())
+    except (OSError, ValueError):
+        return None
+    if beat.get("state") not in ("running", "paused", "draining", "stopping", "starting"):
+        return None
+    pid = beat.get("pid")
+    if pid == os.getpid():
+        return None
+    return int(pid) if pid_alive(pid) else None
+
+
 def status(store: Store, campaign_id: str) -> dict:
     spec = load_spec(store, campaign_id)
     if spec is None:
@@ -197,6 +249,7 @@ def status(store: Store, campaign_id: str) -> dict:
     ev = events(store, campaign_id, 10)
     return {"spec": asdict(spec), "photos": len(campaign_photos(store, campaign_id)),
             "usage": usage(store, spec), "heartbeat": beat,
+            "active_pid": active_runner(store, campaign_id),
             "recent_events": ev[["created_at", "event", "detail_json"]].to_dict("records")}
 
 
@@ -485,6 +538,10 @@ class Runner:
         photos = campaign_photos(self.store, self.campaign_id)
         if photos.empty:
             raise LookupError(f"campaign {self.campaign_id!r} has no photos")
+        other = active_runner(self.store, self.campaign_id)
+        if other is not None:
+            raise AlreadyRunning(f"campaign {self.campaign_id!r} is already running in process {other}; "
+                                 f"use campaign-control to pause/stop it")
         # one entry per photo: the first folio carries it (shared photos are tied in the fit)
         self.photo_by_sha = {}
         for r in photos.to_dict("records"):
