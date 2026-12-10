@@ -1,12 +1,18 @@
 # house_hot_or_not
 
 Pairwise ("Hot or Not") house-quality ranking from front photos, judged by a
-local VLM via `../decision_cv_model`. Design and roadmap: [SPEC.md](SPEC.md).
+local VLM (Qwen2.5-VL). Design and roadmap: [SPEC.md](SPEC.md).
+
+**Using the program to rank your own photos?** Start with the
+**[User guide](USERGUIDE.md)**. It covers installing, the setup wizard,
+running campaigns and reading the results. The rest of this README is for
+developers.
 
 ## Install
 
-Uses the sibling `decision_cv_model` checkout (editable) and the same CUDA torch
-pin. uv's cache is shared, so torch and the model weights aren't downloaded twice.
+Self-contained: the model scorer lives in `hotornot/scorer.py` (originally from
+the `decision_cv_model` project, copied unchanged). `pyproject.toml` pins the
+CUDA build of torch.
 
 ```powershell
 cd ~\dev\house_hot_or_not
@@ -41,8 +47,9 @@ house may qualify; otherwise the model is forced to pick one.
 
 ### Labeled batch (objective traits)
 
-Build pairs from a decision_cv_model crosscheck file, using only folios where
-CAMA and the single-image classifier agree:
+Research workflow (needs the research data in `..\decision_cv_model\data`, not
+part of the program): build pairs from a crosscheck file, using only folios
+where CAMA and the single-image classifier agree:
 
 ```powershell
 uv run python -m hotornot.probe_cli make-pairs `

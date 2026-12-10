@@ -4,9 +4,11 @@ version = "0.1.0"
 description = "Pairwise (Bradley-Terry) house-quality ranking from front photos with a local VLM judge."
 requires-python = ">=3.11"
 dependencies = [
-    "decision-cv-model",
     "torch>=2.4",
     "torchvision>=0.19",
+    "transformers>=5.25",   # Qwen2.5-VL; pinned at the versions the stored judgments were made with
+    "accelerate>=1.16",
+    "bitsandbytes>=0.50",   # 4-bit profiles
     "pandas>=2.0",
     "pillow>=10.0",
     "mcp>=2.3,<3",       # MCPServer API (2.x); 1.x had FastMCP
@@ -32,15 +34,12 @@ include = ["hotornot*"]
 [tool.setuptools.package-data]
 hotornot = ["web/*.html", "checkset/*"]
 
-# decision_cv_model is a sibling checkout, installed editable so changes there
-# show up here without reinstalling.
 [tool.uv.sources]
-decision-cv-model = { path = "../decision_cv_model", editable = true }
 torch = { index = "pytorch-cu124" }
 torchvision = { index = "pytorch-cu124" }
 
-# Same CUDA pin as decision_cv_model: without it uv resolves CPU-only torch and
-# every forward pass is ~50x slower.
+# CUDA build of torch: without this pin uv resolves CPU-only torch and every
+# forward pass is ~50x slower.
 [[tool.uv.index]]
 name = "pytorch-cu124"
 url = "https://download.pytorch.org/whl/cu124"

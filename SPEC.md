@@ -29,11 +29,15 @@ Everything downstream rests on step 0: **Hot or Not for Houses**.
 
 ## Dependencies
 
-- `../decision_cv_model`: `DecisionScorer` turns Qwen2.5-VL-7B (4-bit, RTX 3060)
+- `hotornot/scorer.py`: `DecisionScorer` turns Qwen2.5-VL-7B (4-bit, RTX 3060)
   into a classifier by softmaxing the logits for single-token labels in one
-  forward pass. Installed as an editable path dependency.
-- `../decision_cv_model/pull_front_photos.py`: pulls the latest front photo for
-  each folio in any CSV with a `FolioID` column.
+  forward pass. Copied unchanged from the `decision_cv_model` project
+  (2026-12-10) so the program ships without that checkout; re-judging stored
+  pairs and screens through the copy reproduced their logits exactly.
+- Research only, not a program dependency: `../decision_cv_model/pull_front_photos.py`
+  pulls the latest front photo for each folio (county photo DB, VPN), and that
+  checkout's `data/` holds the research photos and crosscheck files that
+  `hotornot.toml` points at.
 
 ## Findings so far (2026-12-02)
 

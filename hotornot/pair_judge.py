@@ -1,7 +1,7 @@
-"""Two-image comparisons on top of decision_cv_model's DecisionScorer.
+"""Two-image comparisons on top of the DecisionScorer (hotornot.scorer).
 
 Both photos go into ONE prompt as separate images, each introduced by a text
-label ("Image A:" <img>, "Image B:" <img>). As in decision_cv_model, we do a
+label ("Image A:" <img>, "Image B:" <img>). As in the scorer, we do a
 single forward pass and softmax the logits of single-token answer labels
 (A / B, optionally C = both, D = neither) at the answer position.
 
@@ -19,7 +19,7 @@ from typing import Optional, Union
 import torch
 from PIL import Image
 
-from decision_cv_model import DecisionScorer
+from .scorer import DecisionScorer
 
 from .decision import PairDecision
 

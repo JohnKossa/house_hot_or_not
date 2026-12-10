@@ -22,10 +22,18 @@ from typing import Optional
 
 import pandas as pd
 
-# ../decision_cv_model/data/front_photos relative to this repo (editable install).
-DEFAULT_PHOTO_DIR = (
-    Path(__file__).resolve().parents[2] / "decision_cv_model" / "data" / "front_photos"
-)
+def _default_photo_dir() -> Path:
+    """[paths].photo_dir from hotornot.toml (the research setup's photo folder);
+    the current folder when there is no config."""
+    try:
+        from .config import load_config
+        d = load_config()["paths"].get("photo_dir")
+        return Path(d) if d else Path(".")
+    except Exception:
+        return Path(".")
+
+
+DEFAULT_PHOTO_DIR = _default_photo_dir()
 
 
 def resolve_image(ref, photo_dir: Path = DEFAULT_PHOTO_DIR) -> Path:

@@ -1,6 +1,8 @@
-"""Checks for the photo-date manifest: column discovery and manifest merge in
-decision_cv_model/pull_front_photos.py (pure parts only, no DB), and the seed
-loader's manifest merge + photo-year age reference.
+"""Checks for the photo-date manifest: the seed loader's manifest merge and
+photo-year age reference, plus (only where the research checkout
+../decision_cv_model is present) column discovery and manifest merge in its
+pull_front_photos.py. That script is a research tool for pulling county photos
+over VPN; the program itself doesn't depend on it.
 Run: python tests/manifest_check.py   (no GPU / VPN needed)
 """
 
@@ -11,9 +13,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO.parent / "decision_cv_model"))
-
-from pull_front_photos import pick_date_column, update_manifest  # noqa: E402
+try:                                       # optional research tool, not a dependency
+    sys.path.insert(0, str(REPO.parent / "decision_cv_model"))
+    from pull_front_photos import pick_date_column, update_manifest  # noqa: E402
+    HAVE_PULL = True
+except ImportError:
+    HAVE_PULL = False
 
 from hotornot.seed import load_seed  # noqa: E402
 
@@ -28,7 +33,25 @@ def check(name, cond):
     assert cond, name
 
 
+def write_manifest(path, rows):
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["FolioID", "PhotoID", "PhotoDate"])
+        for fid, (pid, date) in sorted(rows.items()):
+            w.writerow([fid, pid, date])
+
+
 def main():
+    if not HAVE_PULL:
+        print("(pull_front_photos not importable here -- ../decision_cv_model absent, or its own deps "
+              "such as pyodbc not installed in this environment: skipping those checks)")
+    else:
+        pull_checks()
+    seed_checks()
+    print(f"\n{PASS} checks passed")
+
+
+def pull_checks():
     # -- pick_date_column ------------------------------------------------------
     cols = [("PhotoID", "int"), ("CreateDate", "datetime"), ("PhotoDate", "datetime")]
     check("preference beats table order", pick_date_column(cols) == "PhotoDate")
@@ -51,6 +74,15 @@ def main():
         check("updated row wins", rows["F001"]["PhotoDate"] == "2025-01-01"
               and rows["F001"]["PhotoID"] == "99")
         check("untouched row kept", rows["F002"]["PhotoDate"] == "2019-05-01")
+
+
+def seed_checks():
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        tmp = Path(tmp)
+        # the manifest as the pull script leaves it after the merge above
+        mpath = tmp / "photo_manifest.csv"
+        write_manifest(mpath, {"F001": (99, "2025-01-01"), "F002": (11, "2019-05-01"),
+                               "F003": (12, "2024-02-20")})
 
         # -- load_seed merge ---------------------------------------------------
         seed_csv = tmp / "seed.csv"
@@ -85,8 +117,6 @@ def main():
         s2 = load_seed(cfg, hash_photos=False).set_index("folio_id")
         check("missing manifest is skipped gracefully",
               pd.isna(s2.loc["F001", "photo_date"]) and s2.loc["F004", "photo_date"] == "2020-03-01")
-
-    print(f"\n{PASS} checks passed")
 
 
 if __name__ == "__main__":
