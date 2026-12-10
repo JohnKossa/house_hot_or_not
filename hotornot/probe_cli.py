@@ -245,23 +245,53 @@ def main(argv=None) -> int:
     p13.add_argument("--seed", type=int, default=0)
     p13.add_argument("--out", type=Path, default=None, help="default: data/stage_a_sample.csv")
 
+    p16 = sub.add_parser("campaign-new", help="create a campaign folder with a campaign.toml template")
+    p16.add_argument("dir", type=Path)
+    p16.add_argument("--name", default=None)
+    p17 = sub.add_parser("campaign-init", help="validate photos (+ optional CAMA), draw the sample, "
+                                               "register the campaign")
+    p17.add_argument("dir", type=Path)
+    p17.add_argument("--json", action="store_true")
+    p18 = sub.add_parser("campaign-run", help="run a campaign until a stopping rule, stop, or Ctrl-C")
+    p18.add_argument("dir", type=Path)
+    p18.add_argument("--max-calls", type=int, default=None, help="override the call budget")
+    p18.add_argument("--hours", type=float, default=None, help="override the GPU-hour budget")
+
     p14 = sub.add_parser("campaign-control", help="pause / resume / stop / drain a running campaign")
-    p14.add_argument("campaign")
+    p14.add_argument("campaign", help="campaign folder, or a campaign name in --store")
     p14.add_argument("command", choices=["pause", "resume", "stop", "drain"])
     p14.add_argument("--release-gpu", action="store_true", help="with pause: unload the model")
     p14.add_argument("--store", type=Path, default=None)
     p15 = sub.add_parser("campaign-status", help="spec, usage, heartbeat and recent events")
-    p15.add_argument("campaign")
+    p15.add_argument("campaign", help="campaign folder, or a campaign name in --store")
     p15.add_argument("--json", action="store_true")
     p15.add_argument("--store", type=Path, default=None)
 
     args = ap.parse_args(argv)
 
+    if args.cmd in ("campaign-new", "campaign-init", "campaign-run"):
+        from .campaign import CampaignError, init_campaign, new_campaign, run_campaign
+        try:
+            if args.cmd == "campaign-new":
+                path = new_campaign(args.dir, args.name)
+                print(f"wrote {path}\nput photos named <parcel id>.jpg in {args.dir / 'photos'}, "
+                      f"edit campaign.toml, then run campaign-init {args.dir}")
+            elif args.cmd == "campaign-init":
+                out = init_campaign(args.dir, log=(lambda *a, **k: None) if args.json else print)
+                if args.json:
+                    print(json.dumps(out, indent=2, default=str))
+            else:
+                run_campaign(args.dir, max_calls=args.max_calls, max_gpu_hours=args.hours)
+        except CampaignError as e:
+            raise SystemExit(str(e))
+        return 0
+
     if args.cmd in ("campaign-control", "campaign-status"):
+        from .campaign import resolve
         from .runtime import load_spec, send_control, status
-        from .store import Store
         cfg, _ = _load_cfg(args)
-        store = Store(args.store or cfg["paths"]["store"])
+        store, campaign = resolve(args.campaign, args.store or cfg["paths"]["store"])
+        args.campaign = campaign
         if load_spec(store, args.campaign) is None:
             raise SystemExit(f"no campaign {args.campaign!r} in {store.path}")
         if args.cmd == "campaign-control":

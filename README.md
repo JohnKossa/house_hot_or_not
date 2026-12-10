@@ -129,3 +129,30 @@ uv run python -m hotornot.probe_cli fit condition --sources bootstrap,random,swa
 uv run python -m hotornot.probe_cli screen visible --folios 10000007 10000008
 uv run python -m hotornot.probe_cli screen visible --csv data\disagreements_condition.v2.csv
 ```
+
+## Campaigns (the runtime)
+
+A campaign is one folder: photos named by parcel id, an optional CAMA extract,
+a `campaign.toml`, and its own append-only `store.sqlite`. The run loop picks
+each next comparison itself (`hotornot/schedule.py`) and can be paused,
+stopped, killed and restarted without losing more than the call in flight.
+
+```powershell
+uv run python -m hotornot.probe_cli campaign-new campaigns\my_county       # template + photos\ folder
+# copy photos in as <parcel id>.jpg, edit campaign.toml (profile, scale, optional seed.csv + columns)
+uv run python -m hotornot.probe_cli campaign-init campaigns\my_county      # validate, sample, register
+uv run python -m hotornot.probe_cli campaign-run campaigns\my_county --max-calls 4000
+
+# from another terminal
+uv run python -m hotornot.probe_cli campaign-status  campaigns\my_county
+uv run python -m hotornot.probe_cli campaign-control campaigns\my_county pause --release-gpu
+uv run python -m hotornot.probe_cli campaign-control campaigns\my_county resume
+uv run python -m hotornot.probe_cli campaign-control campaigns\my_county stop    # final fit, then exit
+```
+
+`campaign-init` writes `outputs\init_report.txt` and `outputs\photo_issues.csv`
+(bad names, unreadable files, second photos per parcel, the same image on
+several parcels, parcels missing from the extract). Without a `seed` file the
+campaign runs photos-only. The judge, prompt, layout and resolution are pinned
+at init: changing the profile later is refused (start a new campaign).
+Checks: `tests/schedule_check.py`, `tests/runtime_check.py`, `tests/campaign_check.py` (no GPU).
