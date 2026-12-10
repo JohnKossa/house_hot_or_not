@@ -36,7 +36,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 from .config import DEFAULT_COLUMNS, REPO, load_scales, load_screens
 from .runtime import CampaignSpec, PinMismatch, Runner, create_campaign, load_spec, save_spec
-from .store import Store, sha256_file
+from .store import Store, _now, sha256_file
 
 PHOTO_EXT = {".jpg", ".jpeg", ".png"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -386,6 +386,111 @@ def run_campaign(cdir: Path, caller=None, screener=None, max_calls=None, max_gpu
         caller, screener = real_adapters(cfg, store, spec)
     runner = Runner(store, cfg["name"], caller, screener, log=log, poll_seconds=poll_seconds)
     return runner.run()
+
+
+DESIGN_SOURCES = ("bootstrap", "random", "swap")
+
+
+def import_judgments(cdir: Path, src_path: Path, sources=DESIGN_SOURCES,
+                     include_screens: bool = True, log=print) -> dict:
+    """Copy model judgments from another store into a campaign.
+
+    Only rows that match everything the campaign pins are copied: scale,
+    prompt (and its exact text), judge, layout, max_pixels, menu, and for
+    screens the screen prompt. Photos are matched by content hash, so a
+    judgment follows the image regardless of file name; rows are recorded
+    under the campaign's parcel id for that image. `sources` filters the
+    comparison source column (None = every source except photo_dup).
+
+    Imported rows go under a run of kind 'import', so they inform the fit and
+    the planner but do not count against the campaign's call budget.
+    Idempotent: the store's unique index skips rows already present."""
+    cfg = read_config(cdir)
+    store = store_for(cfg["dir"])
+    spec = load_spec(store, cfg["name"])
+    if spec is None:
+        raise CampaignError(f"campaign {cfg['name']!r} isn't initialized; run campaign-init first")
+    src_path = Path(src_path).resolve()
+    if src_path == store.path.resolve():
+        raise CampaignError("source and campaign store are the same file")
+    if not src_path.exists():
+        raise CampaignError(f"{src_path} not found")
+    src = Store(src_path)
+
+    def prompt_sha(st, pid):
+        row = st.conn.execute("SELECT sha256 FROM prompts WHERE prompt_id=?", (pid,)).fetchone()
+        return row["sha256"] if row else None
+
+    for pid in filter(None, (spec.prompt_id, spec.screen_prompt_id if include_screens else None)):
+        a, b = prompt_sha(store, pid), prompt_sha(src, pid)
+        if b is None:
+            raise CampaignError(f"{src_path.name} has no prompt {pid}")
+        if a != b:
+            raise CampaignError(f"prompt {pid} has different text in {src_path.name}; refusing to import "
+                                f"(the logits would not be answers to this campaign's question)")
+
+    folio_by_sha = {r["photo_sha256"]: r["folio_id"] for r in store.conn.execute(
+        "SELECT photo_sha256, min(folio_id) AS folio_id FROM campaign_photos WHERE campaign_id=? "
+        "GROUP BY photo_sha256", (cfg["name"],))}
+    shas = set(folio_by_sha)
+
+    c = src.comparisons(scale=spec.scale, prompt_id=spec.prompt_id, judge_type="model",
+                        where="judge_id=? AND layout IS ? AND max_pixels IS ? AND menu=? AND source != 'photo_dup'",
+                        params=(spec.judge_id, spec.layout, spec.max_pixels, spec.menu))
+    n_src = len(c)
+    if sources:
+        c = c[c.source.isin(list(sources))]
+    c = c[c.photo_first.isin(shas) & c.photo_second.isin(shas)]
+    # one row per ordered image pair (shared photos appear once per folio pair upstream)
+    c = c.drop_duplicates(["photo_first", "photo_second"])
+
+    run_id = store.start_run("import", {"from": str(src_path), "sources": list(sources or []),
+                                        "campaign": cfg["name"]},
+                             note=f"import into {cfg['name']}")
+    added = 0
+    for r in c.itertuples(index=False):
+        logits = {"first": r.logit_a, "second": r.logit_b, "both": r.logit_c, "neither": r.logit_d}
+        logits = {k: (None if pd.isna(v) else float(v)) for k, v in logits.items()}
+        new = store.add_model_comparison(
+            run_id=run_id, scale=spec.scale, prompt_id=spec.prompt_id,
+            folio_first=folio_by_sha[r.photo_first], folio_second=folio_by_sha[r.photo_second],
+            photo_first=r.photo_first, photo_second=r.photo_second, judge_id=spec.judge_id,
+            layout=spec.layout, max_pixels=spec.max_pixels, menu=spec.menu, logits=logits,
+            seconds=None if pd.isna(r.seconds) else float(r.seconds), source=r.source,
+            priority=None if pd.isna(r.priority) else float(r.priority))
+        added += new is not None
+
+    s_added = s_match = 0
+    if include_screens and spec.screen_prompt_id:
+        sc = src.screens(prompt_id=spec.screen_prompt_id)
+        if not sc.empty:
+            sc = sc[(sc.judge_id == spec.judge_id) & (sc.max_pixels.fillna(-1) == (spec.max_pixels or -1))
+                    & sc.photo_sha256.isin(shas)].drop_duplicates("photo_sha256")
+            s_match = len(sc)
+            for r in sc.itertuples(index=False):
+                new = store.add_screen(run_id=run_id, prompt_id=spec.screen_prompt_id,
+                                       folio_id=folio_by_sha[r.photo_sha256], photo_sha256=r.photo_sha256,
+                                       judge_id=spec.judge_id, max_pixels=spec.max_pixels,
+                                       logit_yes=r.logit_yes, logit_no=r.logit_no, seconds=r.seconds)
+                s_added += new is not None
+
+    photos_touched = len(set(c.photo_first) | set(c.photo_second))
+    out = {"source_rows_pinned": n_src, "matching": len(c), "imported": added,
+           "already_present": len(c) - added, "photos_covered": photos_touched,
+           "campaign_photos": len(shas), "screens_matching": s_match, "screens_imported": s_added,
+           "run_id": run_id}
+    store.conn.execute(
+        "INSERT INTO run_events (campaign_id, run_id, created_at, event, detail_json) VALUES (?,?,?,?,?)",
+        (cfg["name"], run_id, _now(), "import",
+         json.dumps({**out, "from": str(src_path)})))
+    store.conn.commit()
+    log(f"import into {cfg['name']} from {src_path.name}: {n_src:,} pinned rows in the source "
+        f"({spec.prompt_id}, {spec.judge_id}, max_pixels {spec.max_pixels}); "
+        f"{len(c):,} match the campaign's photos" + (f" and sources {','.join(sources)}" if sources else "")
+        + f"; {added:,} imported, {len(c) - added:,} already present; "
+        f"{photos_touched:,} of {len(shas):,} campaign photos covered; "
+        f"screens {s_added:,} imported of {s_match:,} matching")
+    return out
 
 
 def resolve(target: str, default_store) -> tuple[Store, str]:

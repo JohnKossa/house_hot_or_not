@@ -257,6 +257,15 @@ def main(argv=None) -> int:
     p18.add_argument("--max-calls", type=int, default=None, help="override the call budget")
     p18.add_argument("--hours", type=float, default=None, help="override the GPU-hour budget")
 
+    p19 = sub.add_parser("campaign-import", help="copy matching judgments (same judge, prompt, resolution) "
+                                                 "from another store into a campaign")
+    p19.add_argument("dir", type=Path)
+    p19.add_argument("--from", dest="src", type=Path, required=True, help="source store.sqlite")
+    p19.add_argument("--sources", default="bootstrap,random,swap",
+                     help="comparison sources to copy, or 'all' (default: %(default)s, the design run)")
+    p19.add_argument("--no-screens", action="store_true")
+    p19.add_argument("--json", action="store_true")
+
     p14 = sub.add_parser("campaign-control", help="pause / resume / stop / drain a running campaign")
     p14.add_argument("campaign", help="campaign folder, or a campaign name in --store")
     p14.add_argument("command", choices=["pause", "resume", "stop", "drain"])
@@ -269,9 +278,16 @@ def main(argv=None) -> int:
 
     args = ap.parse_args(argv)
 
-    if args.cmd in ("campaign-new", "campaign-init", "campaign-run"):
-        from .campaign import CampaignError, init_campaign, new_campaign, run_campaign
+    if args.cmd in ("campaign-new", "campaign-init", "campaign-run", "campaign-import"):
+        from .campaign import CampaignError, import_judgments, init_campaign, new_campaign, run_campaign
         try:
+            if args.cmd == "campaign-import":
+                srcs = None if args.sources == "all" else [s.strip() for s in args.sources.split(",") if s.strip()]
+                out = import_judgments(args.dir, args.src, srcs, not args.no_screens,
+                                       log=(lambda *a, **k: None) if args.json else print)
+                if args.json:
+                    print(json.dumps(out, indent=2))
+                return 0
             if args.cmd == "campaign-new":
                 path = new_campaign(args.dir, args.name)
                 print(f"wrote {path}\nput photos named <parcel id>.jpg in {args.dir / 'photos'}, "

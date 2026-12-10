@@ -150,6 +150,14 @@ uv run python -m hotornot.probe_cli campaign-control campaigns\my_county resume
 uv run python -m hotornot.probe_cli campaign-control campaigns\my_county stop    # final fit, then exit
 ```
 
+To reuse judgments already made with the same judge, prompt and resolution
+(e.g. the 500-photo design run), import them; they inform the fit and the
+planner but don't count against the call budget:
+
+```powershell
+uv run python -m hotornot.probe_cli campaign-import campaigns\my_county --from data\hotornot.sqlite
+```
+
 `campaign-init` writes `outputs\init_report.txt` and `outputs\photo_issues.csv`
 (bad names, unreadable files, second photos per parcel, the same image on
 several parcels, parcels missing from the extract). Without a `seed` file the

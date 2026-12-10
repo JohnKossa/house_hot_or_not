@@ -133,6 +133,48 @@ def check_run(tmp, d):
     ok(cli(["campaign-control", str(d), "pause"]) == 0, "campaign-control <dir> pause")
 
 
+def check_import(tmp, src_dir):
+    print("6. import judgments from another store")
+    import shutil
+    from hotornot.campaign import import_judgments
+    from hotornot.store import Store
+    d = tmp / "importer"
+    new_campaign(d)
+    for p in (src_dir / "photos").iterdir():
+        shutil.copy(p, d / "photos" / p.name)
+    init_campaign(d, log=quiet)
+    store = store_for(d)
+    src = store_for(src_dir)
+    n_src = src.conn.execute("SELECT count(*) FROM comparisons WHERE source != 'photo_dup'").fetchone()[0]
+    out = import_judgments(d, src.path, sources=None, log=quiet)
+    ok(out["imported"] == n_src == 60, f"all {n_src} source judgments imported ({out['imported']})")
+    ok(out["screens_imported"] == 30, f"30 screens imported ({out['screens_imported']})")
+    out2 = import_judgments(d, src.path, sources=None, log=quiet)
+    ok(out2["imported"] == 0 and out2["already_present"] == 60 and out2["screens_imported"] == 0,
+       "re-import copies nothing")
+    out3 = import_judgments(d, src.path, sources=["bootstrap"], log=quiet)
+    ok(out3["matching"] == 45, f"--sources filter: 45 bootstrap rows match (3-regular on 30 images) ({out3['matching']})")
+    spec = load_spec(store, "importer")
+    ok(usage(store, spec)["pair_calls"] == 0, "imported rows don't count against the budget")
+    imported = set(store.conn.execute("SELECT photo_first, photo_second FROM comparisons").fetchall())
+    reason = run_campaign(d, caller=SimCaller(store, spec), screener=SimScreener(store, spec),
+                          max_calls=20, log=quiet)
+    rows = store.conn.execute(
+        "SELECT c.photo_first, c.photo_second, c.source FROM comparisons c JOIN runs r ON c.run_id=r.run_id "
+        "WHERE r.kind='scheduler'").fetchall()
+    ok(reason == "budget_calls" and len(rows) == 20, f"run after import: {reason}, {len(rows)} new calls")
+    ok(not any((a, b) in imported for a, b, _ in rows), "no imported ordered pair re-asked")
+    ok("bootstrap" not in {s for _, _, s in rows}, "no fresh bootstrap: the imported graph is used")
+    ok(usage(store, spec)["screen_calls"] == 0, "no re-screening of imported screens")
+    bad = Store(tmp / "bad.sqlite")
+    bad.register_prompt("condition", 2, "a different question")
+    try:
+        import_judgments(d, bad.path, log=quiet)
+        ok(False, "different prompt text refused")
+    except CampaignError as e:
+        ok("different text" in str(e), "different prompt text refused")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         tmp = Path(t)
@@ -141,5 +183,6 @@ if __name__ == "__main__":
         check_reinit(tmp, d)
         check_sample(tmp)
         check_run(tmp, d)
+        check_import(tmp, d)
     print("\nall checks passed" if not ok.failed else f"\n{ok.failed} check(s) FAILED")
     sys.exit(1 if ok.failed else 0)
