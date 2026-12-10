@@ -164,6 +164,45 @@ CREATE TABLE IF NOT EXISTS fit_scores (
     n_comparisons INTEGER,
     PRIMARY KEY (fit_id, folio_id)
 );
+
+-- runtime (hotornot/runtime.py). All append-only: a campaign's spec is
+-- versioned (pinned fields may never change), control commands and run events
+-- are logs; current state is the latest row.
+CREATE TABLE IF NOT EXISTS campaigns (
+    campaign_id   TEXT NOT NULL,
+    version       INTEGER NOT NULL,
+    created_at    TEXT NOT NULL,
+    spec_json     TEXT NOT NULL,
+    pin_sha256    TEXT NOT NULL,          -- hash of the pinned fields; equal across versions
+    PRIMARY KEY (campaign_id, version)
+);
+CREATE TABLE IF NOT EXISTS campaign_photos (
+    campaign_id   TEXT NOT NULL,
+    folio_id      TEXT NOT NULL,          -- parcel id
+    photo_sha256  TEXT NOT NULL,
+    path          TEXT NOT NULL,
+    cell          TEXT,                   -- matchmaking cell (e.g. grade x decade); NULL = no-CAMA
+    warm          REAL,                   -- warm-start score, matchmaking only; never fitted
+    added_at      TEXT NOT NULL,
+    PRIMARY KEY (campaign_id, folio_id)
+);
+CREATE TABLE IF NOT EXISTS control (
+    control_id    INTEGER PRIMARY KEY,
+    campaign_id   TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    command       TEXT NOT NULL,          -- pause / resume / stop / drain
+    args_json     TEXT,
+    origin        TEXT                    -- cli / app / mcp / test
+);
+CREATE TABLE IF NOT EXISTS run_events (
+    event_id      INTEGER PRIMARY KEY,
+    campaign_id   TEXT NOT NULL,
+    run_id        INTEGER,
+    created_at    TEXT NOT NULL,
+    event         TEXT NOT NULL,
+    detail_json   TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_events_campaign ON run_events(campaign_id, event_id);
 """
 
 SEED_COLUMNS = ["folio_id", "neighborhood", "grade", "grade_rank", "year_built",
@@ -200,7 +239,9 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path)
+        # timeout: the run loop and a control client (CLI, app, MCP) write the
+        # same file; WAL allows one writer at a time, so wait instead of failing
+        self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.row_factory = sqlite3.Row
         # WAL: a notebook can read while a long run is writing.
         self.conn.execute("PRAGMA journal_mode=WAL")

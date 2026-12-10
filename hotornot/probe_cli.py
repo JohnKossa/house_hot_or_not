@@ -30,6 +30,7 @@ Pilot, end to end:
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -244,7 +245,47 @@ def main(argv=None) -> int:
     p13.add_argument("--seed", type=int, default=0)
     p13.add_argument("--out", type=Path, default=None, help="default: data/stage_a_sample.csv")
 
+    p14 = sub.add_parser("campaign-control", help="pause / resume / stop / drain a running campaign")
+    p14.add_argument("campaign")
+    p14.add_argument("command", choices=["pause", "resume", "stop", "drain"])
+    p14.add_argument("--release-gpu", action="store_true", help="with pause: unload the model")
+    p14.add_argument("--store", type=Path, default=None)
+    p15 = sub.add_parser("campaign-status", help="spec, usage, heartbeat and recent events")
+    p15.add_argument("campaign")
+    p15.add_argument("--json", action="store_true")
+    p15.add_argument("--store", type=Path, default=None)
+
     args = ap.parse_args(argv)
+
+    if args.cmd in ("campaign-control", "campaign-status"):
+        from .runtime import load_spec, send_control, status
+        from .store import Store
+        cfg, _ = _load_cfg(args)
+        store = Store(args.store or cfg["paths"]["store"])
+        if load_spec(store, args.campaign) is None:
+            raise SystemExit(f"no campaign {args.campaign!r} in {store.path}")
+        if args.cmd == "campaign-control":
+            extra = {"release_gpu": True} if args.release_gpu else {}
+            cid = send_control(store, args.campaign, args.command, origin="cli", **extra)
+            print(f"sent {args.command} to {args.campaign} (control {cid}); "
+                  f"the loop applies it after the call in flight")
+            return 0
+        st = status(store, args.campaign)
+        if args.json:
+            print(json.dumps(st, indent=2, default=str))
+            return 0
+        hb, u = st["heartbeat"] or {}, st["usage"]
+        print(f"{args.campaign}: {st['photos']} photos, {st['spec']['prompt_id']} via {st['spec']['judge_id']}")
+        print(f"  state {hb.get('state', 'never run')}, phase {hb.get('phase', '-')}, "
+              f"updated {hb.get('updated_at', '-')}")
+        print(f"  used {u['pair_calls']} pair calls, {u['screen_calls']} screens, {u['gpu_hours']:.2f} GPU h; "
+              f"budget calls {st['spec']['max_calls']}, hours {st['spec']['max_gpu_hours']}")
+        if hb.get("mean_se") is not None:
+            print(f"  mean SE {hb['mean_se']:.3f}, best gain {hb.get('best_gain')}, "
+                  f"{hb.get('calls_per_hour')} calls/h, ETA {hb.get('eta_seconds')} s")
+        for e in st["recent_events"][:5]:
+            print(f"  {e['created_at']}  {e['event']}")
+        return 0
 
     if args.cmd == "one":
         _resolve_defaults(args)
