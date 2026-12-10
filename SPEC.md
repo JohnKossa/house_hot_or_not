@@ -697,6 +697,19 @@ A long-running, resumable loop that sends each model call where it reduces
 uncertainty the most. This replaces Swiss-style pairing, which is directionally
 right but ignores how well-connected each house already is.
 
+**Planner built (2026-12-10); run loop not yet.** `plan_batch(state_from_fit(...))`
+returns one batch: forced pairs (bridges, split components, images under
+`min_degree`), a swap share, a random share, then lazy greedy on w·R (or the
+targeted gain) with low-rank Sherman–Morrison updates, O(n·k) per pick. Cells
+(grade × decade) are optional, so no-CAMA campaigns use the same planner.
+`tests/schedule_check.py`: low-rank updates match a direct inverse to 1e-15;
+judged orders never re-asked; shares exact; bridge and split-graph repair
+work. Simulated saturating judge, n = 300, k = 8, three seeds: adaptive vs
+random pairing from the same bootstrap, Spearman +0.008 and mean SE −2.4% on
+average. That is a modest gain, as expected ("the queue lowers the constant").
+The bigger expected payoff is targeted mode and within-cell matchmaking,
+which uniform-random truth doesn't reward.
+
 One queue per `scale`. The queues share the candidate pool and can be
 interleaved (round-robin, or weighted toward whichever scale has the most to
 gain).
