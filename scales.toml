@@ -1,0 +1,74 @@
+# Scale registry. A scale is a named question; everything downstream (store,
+# fits, queues) is keyed by scale + prompt version.
+#
+# RULES
+# - Lay-judge parity: humans in the office game see exactly this text.
+# - Never edit a published version in place: bump `version` instead. The store
+#   refuses a changed text under an existing prompt_id.
+# - `label` + `higher_is_better` describe the CONSTRUCT direction: which seed
+#   column tracks it and whether a higher value means "better" on the
+#   construct (e.g. condition: lower effective age = better condition).
+#   Pilot pairs record the better house in expected_<family>.
+# - `polarity` describes the WORDING: +1 asks for the better house, -1 asks
+#   for the worse one (e.g. "more run-down"). Expected answers are flipped and
+#   `report` flips scores back, so every scale reads in its construct's
+#   direction regardless of wording.
+# - `family` marks a variant: another wording of an existing construct. It
+#   reuses the family's pilot pairs.
+
+ignore = "Judge the house itself. Ignore cars, people, pets, trash cans, signs, the weather, the lighting, and how good the photo is."
+
+[scales.quality]
+version = 1
+question = "Which house looks like it was built with better materials and more care?"
+guidance = "Think nicer finishes, more detail, a more custom design. A fancy house that needs paint should still beat a plain house in perfect shape."
+label = "grade_rank"          # field techs' quality grade
+higher_is_better = true
+
+[scales.condition]
+# v1 "Which house looks better taken care of right now?" was mostly position
+# bias (pilot 2026-12-03: picked the first image 87% of the time). v2 is the
+# reverse-keyed wording that tested best (was the `condition_neg` variant).
+version = 2
+polarity = -1                 # asks for the WORSE house
+question = "Which house looks more run-down right now?"
+guidance = "Think peeling paint, a worn roof, damaged siding or windows, and repairs that are needed. A fancy house that needs work should still count as more run-down than a plain house in great shape."
+label = "effective_age"       # CAMA effective age
+higher_is_better = false      # construct: lower effective age = better condition
+
+[scales.vibes]
+version = 1
+question = "Which house would you rather live in?"
+guidance = "Go with your gut."
+label = ""
+higher_is_better = true
+
+# ---- reverse-keyed variants (balanced keying test, 2026-12-03) -------------
+# condition_neg graduated to condition.v2; its results were copied there
+# (probe_cli copy-prompt). quality_neg stays as a variant for the halo analysis.
+
+[scales.quality_neg]
+family = "quality"
+polarity = -1
+version = 1
+question = "Which house looks like it was built more cheaply, with plainer materials and less care?"
+guidance = "Think basic finishes, little detail, a builder-grade design. A plain house in perfect shape should still count as more cheaply built than a fancy house that needs paint."
+label = "grade_rank"
+higher_is_better = true       # construct direction; polarity -1 flips the expected answer
+
+# ---- single-image screens (photo usability gates, not ranking scales) -------
+# A screen is a yes/no question about ONE photo, answered by the single-image
+# scorer and cached in the store like any other call. Used as a second pass on
+# the disagreement list: photos failing a screen are flagged and the list is
+# extended until N clean disagreements remain. P(yes) < threshold = flagged.
+# Same versioning rule as scales: never edit a published version in place.
+
+[screens.visible]
+version = 1
+question = "Is the house clearly visible in this photo? Answer No if the house is mostly hidden by trees, bushes, or deep shade."
+# Calibrated on the condition.v2 disagreement list (2026-12-07, n=21): clean
+# photos cluster at P(yes) >= 0.85; the two genuinely obscured ones (deep
+# shade / palms in front + blown exposure) scored 0.79 and 0.40. At 0.5 the
+# shade case slips through. Thresholds are free to change: raw logits are
+# stored, nothing is re-judged.
+threshold = 0.8

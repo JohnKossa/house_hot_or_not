@@ -1,0 +1,39 @@
+[project]
+name = "house-hot-or-not"
+version = "0.1.0"
+description = "Pairwise (Bradley-Terry) house-quality ranking from front photos with a local VLM judge."
+requires-python = ">=3.11"
+dependencies = [
+    "decision-cv-model",
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "pandas>=2.0",
+    "pillow>=10.0"
+]
+
+[project.optional-dependencies]
+notebook = ["notebook>=7.0", "ipykernel>=6.0", "matplotlib>=3.7"]
+
+[project.scripts]
+hotornot-probe = "hotornot.probe_cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["hotornot*"]
+
+# decision_cv_model is a sibling checkout, installed editable so changes there
+# show up here without reinstalling.
+[tool.uv.sources]
+decision-cv-model = { path = "../decision_cv_model", editable = true }
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+
+# Same CUDA pin as decision_cv_model: without it uv resolves CPU-only torch and
+# every forward pass is ~50x slower.
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true

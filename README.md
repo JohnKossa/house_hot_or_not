@@ -1,0 +1,131 @@
+# house_hot_or_not
+
+Pairwise ("Hot or Not") house-quality ranking from front photos, judged by a
+local VLM via `../decision_cv_model`. Design and roadmap: [SPEC.md](SPEC.md).
+
+## Install
+
+Uses the sibling `decision_cv_model` checkout (editable) and the same CUDA torch
+pin. uv's cache is shared, so torch and the model weights aren't downloaded twice.
+
+```powershell
+cd ~\dev\house_hot_or_not
+uv sync
+```
+
+## Step 0: can the model tell two images apart?
+
+`hotornot/pair_judge.py` puts both photos into one prompt as separate images
+("Image A:" <img>, "Image B:" <img>) and scores the answer letters
+A / B (optionally C = both, D = neither) from the logits, in one forward pass.
+
+`hotornot/probe.py` asks every pair **in both orders** and reports:
+
+| column | meaning |
+|---|---|
+| `p_a` | debiased P(answer = house a): mean over the two orders |
+| `swap_gap` | how much P(a) changes when a moves from slot A to slot B. ~0 = tracks the house |
+| `first_bias` | mean P(slot A) − mean P(slot B); > 0 favors whichever image is shown first |
+| `order_flip` | the top answer changed when the order was swapped |
+| `correct*` | vs. the `expected` column (a / b / both / neither) |
+
+### Ad hoc
+
+```powershell
+uv run python -m hotornot.probe_cli one --a 10000007 --b 10000008 -q "Which house is red?" --both-neither
+```
+
+`--a` / `--b` take a FolioID (looked up in `../decision_cv_model/data/front_photos`)
+or a path to an image. Use `--both-neither` for questions where both or neither
+house may qualify; otherwise the model is forced to pick one.
+
+### Labeled batch (objective traits)
+
+Build pairs from a decision_cv_model crosscheck file, using only folios where
+CAMA and the single-image classifier agree:
+
+```powershell
+uv run python -m hotornot.probe_cli make-pairs `
+  --crosscheck ..\decision_cv_model\data\stories_crosscheck_results.csv `
+  --positive "2 stories" --negative "1 story" `
+  -q "Which house has two stories?" --n 50 --controls 20 `
+  --out data\pairs_stories.csv
+
+uv run python -m hotornot.probe_cli run --pairs data\pairs_stories.csv `
+  --out data\results_stories_4way.csv --both-neither
+
+uv run python -m hotornot.probe_cli run --pairs data\pairs_stories.csv `
+  --out data\results_stories_2way.csv
+```
+
+70 pairs × 2 orders ≈ 140 calls ≈ 2–3 minutes. Runs append as they go and
+resume if interrupted. Re-print a summary with
+`uv run python -m hotornot.probe_cli summarize data\results_stories_4way.csv`.
+
+Other crosscheck files work the same way, e.g. `roofcover_crosscheck_results.csv`
+with `--positive "Metal" --negative "Asphalt / Composition"` and
+`-q "Which house has a metal roof?"`. If a label is misspelled, `make-pairs`
+prints the available values.
+
+### What "passes"
+
+- informative pairs (`a`/`b`): accuracy near the single-image classifier's
+  accuracy on the same trait, in **both** orders (`acc_a_first ≈ acc_b_first`)
+- `mean_swap_gap` small (say < 0.1) and `order_flip_rate` near 0
+- controls (`both`/`neither`): with the two-way menu there's no right answer,
+  so their `mean_first_bias` is the cleanest read of pure position bias. With
+  `--both-neither` they should mostly land on C / D.
+
+## Pilot (scales + store)
+
+Scales live in `scales.toml`; data paths and column names in `hotornot.toml`
+(currently pointed at decision_cv_model's 1,000-folio building sample).
+
+```powershell
+uv run python -m hotornot.probe_cli seed           # load the extract into data\hotornot.sqlite
+uv run python -m hotornot.probe_cli pilot-pairs    # data\pilot_pairs.csv (195 pairs)
+uv run python -m hotornot.probe_cli run --scale quality   --pairs data\pilot_pairs.csv
+uv run python -m hotornot.probe_cli run --scale condition --pairs data\pilot_pairs.csv
+```
+
+Every model call is stored in `data\hotornot.sqlite` with raw logits; repeats
+are answered from the store, so re-running or re-summarizing is free. Results
+CSVs (`data\results_pilot_pairs_<scale>.csv`) are a convenience copy.
+
+```python
+from hotornot.store import Store
+s = Store("data/hotornot.sqlite")
+cmp  = s.comparisons(scale="condition", temperature=1.0)   # p_first re-derived from logits
+seed = s.seed()                                            # latest seed snapshot
+cmp.merge(seed, left_on="folio_first", right_on="folio_id")  # stratify any way you like
+```
+
+## First experiment: connected design (condition.v2)
+
+```powershell
+uv run python -m hotornot.probe_cli design --n 500 --k 8          # data\design_n500_k8.csv (already generated)
+uv run python -m hotornot.probe_cli run-design --scale condition --design data\design_n500_k8.csv
+uv run python -m hotornot.probe_cli fit condition --sources bootstrap,random,swap --split-half --disagreements 20
+```
+
+Predictions to compare against are in SPEC.md, finding 10 (written before the run).
+
+## Photo screens (second pass on the disagreement list)
+
+The first disagreement review showed the "photo looks WORSE than CAMA" side was
+mostly unusable photos (house hidden by vegetation or deep shade), not real
+condition calls. A *screen* is a single-image yes/no question registered in
+`scales.toml` under `[screens.*]` (e.g. `visible`), answered by the same model
+and cached in the store, so re-screening is free.
+
+```powershell
+# disagreements that skip unusable photos: flagged rows are kept in the CSV
+# (flagged=True) but don't count toward N, so the list extends to the next
+# most confident disagreements until 20 clean ones remain
+uv run python -m hotornot.probe_cli fit condition --sources bootstrap,random,swap `
+  --disagreements 20 --screen visible
+
+# ad hoc: screen specific folios, or every folio in a CSV
+uv run python -m hotornot.probe_cli screen visible --folios 10000007 10000008
+uv run python -m hotornot.probe_cli screen visible --csv data\disagreements_condition.v2.csv
+```

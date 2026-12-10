@@ -1,0 +1,54 @@
+# Project config. Column names are whatever your seed extract uses.
+#
+# Pointed at the real county extract (data/condition_extract, 2026-12-07:
+# 314,734 SFR folios, 2026 working roll). The previous 1,000-folio sample
+# config is kept commented below for re-runs of the pilot.
+
+[paths]
+seed_file = "data/condition_extract/lee_condition_extract.csv"
+photo_dir = "../decision_cv_model/data/front_photos"     # <id>.jpg
+# photo capture dates, written by pull_front_photos.py next to the photos;
+# merged into the seed (wins over columns.photo_date where both exist)
+photo_manifest = "../decision_cv_model/data/front_photos/photo_manifest.csv"
+store     = "data/hotornot.sqlite"
+pairs_dir = "data"
+
+[columns]
+id             = "FolioID"
+neighborhood   = "neighborhood_code"   # 2,411 codes; nbhd_major_minor (1,256 groups) rides in extra
+grade          = "quality_grade"       # numeric 0-7, higher is better
+grade_order    = []                    # e.g. ["E","D","C","B","A"] if grade is a code; empty = numeric
+year_built     = "year_built"
+effective_year = "effective_year_built"  # or set effective_age instead
+effective_age  = ""
+photo_date     = ""                    # no date in CAMA; photo_manifest supplies it at pull time
+impcode        = "improvement_code"    # optional filter column
+impcode_keep   = ["SINGLE FAMILY RESIDENTIAL"]
+as_of_year     = 2026                  # working roll year (notes.txt); used when a folio has no photo date
+# carried through to the seed snapshot as-is (analysis covariates, finding 14)
+extra = ["pct_good", "pct_good_source", "living_area_sf", "style", "raised_proxy",
+         "style_elevated", "lower_level_sf", "has_res_elevator",
+         "bedrooms", "bathrooms", "stories", "res_building_count", "nbhd_major_minor"]
+
+# -- previous pilot config (decision_cv_model 1,000-folio sample) -------------
+# seed_file = "../decision_cv_model/data/building_data_sample.csv"
+# neighborhood = ""   grade = "Quality"   year_built = "ActualYearBuilt"
+# effective_year = "EffectiveYearBuilt"   impcode = "ImpCodeDesc"   impcode_keep = []
+# as_of_year = 0   extra = []
+
+[judge]
+model      = "Qwen/Qwen2.5-VL-7B-Instruct"
+load_in_4bit = true
+layout     = "question-first"          # see SPEC finding 3
+max_pixels = 1003520                   # 1280 * 28 * 28
+
+[pilot]
+n_gap          = 50      # pairs with an expected answer, per scale
+n_controls     = 20      # same-label pairs, per scale
+n_crossed      = 30      # quality vs condition separation pairs
+n_same_age     = 25      # condition pairs of similar actual age (upkeep, not newness)
+min_grade_gap  = 2       # grade_rank levels
+min_ea_gap     = 15      # years of effective age
+control_ea_tol = 3       # years
+same_age_tol   = 5       # years of actual age
+seed           = 0
