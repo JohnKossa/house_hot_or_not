@@ -163,4 +163,34 @@ uv run python -m hotornot.probe_cli campaign-import campaigns\my_county --from d
 several parcels, parcels missing from the extract). Without a `seed` file the
 campaign runs photos-only. The judge, prompt, layout and resolution are pinned
 at init: changing the profile later is refused (start a new campaign).
-Checks: `tests/schedule_check.py`, `tests/runtime_check.py`, `tests/campaign_check.py` (no GPU).
+Checks: `tests/schedule_check.py`, `tests/runtime_check.py`, `tests/campaign_check.py`,
+`tests/analysis_check.py` (no GPU).
+
+### Analysis (no GPU)
+
+Group a campaign's comparisons by any column joined on parcel id: from the
+campaign's CAMA extract, or a CSV you supply (`parcel_id` + any columns), so
+photos-only campaigns can group too. Scores read in the scale's construct
+direction (higher = better). Each run writes CSV + JSON to `outputs\`.
+
+```powershell
+$c = "campaigns\my_county"
+uv run python -m hotornot.probe_cli analyze groups            $c --by neighborhood
+uv run python -m hotornot.probe_cli analyze hierarchy         $c --levels region,neighborhood
+uv run python -m hotornot.probe_cli analyze head-to-head      $c --by style --min-n 5
+uv run python -m hotornot.probe_cli analyze compare-groupings $c --by neighborhood,style,region
+uv run python -m hotornot.probe_cli analyze merge-candidates  $c --by neighborhood --within region
+# any of these with --groups-file my_groups.csv, and/or --json
+```
+
+| tool | what it gives |
+|---|---|
+| `groups` | mean score per group; `se` = measurement error of these houses' mean, `se_population` adds sampling of houses within the group; cross-group links; flags for groups joined only by a bridge or not at all (not comparable) |
+| `hierarchy` | refit of the raw comparisons as level effects + parcel deviation, variance components by EM; thin groups borrow strength from their parent |
+| `head-to-head` | per pair of groups: how often a house from one was judged better, cross-group comparisons only, first-slot bias removed |
+| `compare-groupings` | share of score variance each grouping explains (eta², omega², omega² / score reliability) |
+| `merge-candidates` | adjacent groups whose population means can't be told apart (calibrated: ~5% false rejections at p < 0.05 in `tests/analysis_check.py`) |
+
+Every campaign command and `analyze` take `--json`: stdout is then one JSON
+document (`{"ok": true, ...}` or `{"ok": false, "error": ...}`, exit code 2),
+and human-readable logs go to stderr.

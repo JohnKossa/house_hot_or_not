@@ -153,6 +153,19 @@ def campaign_photos(store: Store, campaign_id: str) -> pd.DataFrame:
                              store.conn, params=(campaign_id,))
 
 
+def pinned_comparisons(store: Store, spec: CampaignSpec, photos: Optional[set] = None) -> pd.DataFrame:
+    """Model comparisons that match everything the campaign pins, between
+    photos (content hashes) in `photos` (default: the campaign's photos)."""
+    c = store.comparisons(
+        scale=spec.scale, prompt_id=spec.prompt_id, judge_type="model",
+        where="judge_id=? AND layout IS ? AND max_pixels IS ? AND menu=?",
+        params=(spec.judge_id, spec.layout, spec.max_pixels, spec.menu))
+    if c.empty:
+        return c
+    keep = photos if photos is not None else set(campaign_photos(store, spec.campaign_id).photo_sha256)
+    return c[c.photo_first.isin(keep) & c.photo_second.isin(keep)]
+
+
 # -- control and events ---------------------------------------------------------------
 
 def send_control(store: Store, campaign_id: str, command: str, origin: str = "cli", **args) -> int:
@@ -352,15 +365,7 @@ class Runner:
             self._beat(force=True)
 
     def _comparisons(self) -> pd.DataFrame:
-        s = self.spec
-        c = self.store.comparisons(
-            scale=s.scale, prompt_id=s.prompt_id, judge_type="model",
-            where="judge_id=? AND layout IS ? AND max_pixels IS ? AND menu=?",
-            params=(s.judge_id, s.layout, s.max_pixels, s.menu))
-        if c.empty:
-            return c
-        keep = set(self.photo_by_sha)
-        return c[c.photo_first.isin(keep) & c.photo_second.isin(keep)]
+        return pinned_comparisons(self.store, self.spec, set(self.photo_by_sha))
 
     def _visible(self) -> dict:
         if not self.spec.screen_prompt_id:

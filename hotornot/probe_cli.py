@@ -123,6 +123,88 @@ def _print_summary(results: pd.DataFrame):
         print("\n" + summarize(results).to_string())
 
 
+
+def _campaign_cmd(args, log) -> dict:
+    """Campaign and analysis commands. Returns the JSON payload; prints the human
+    version through `log` (stderr when --json)."""
+    from .campaign import import_judgments, init_campaign, new_campaign, resolve, run_campaign
+
+    if args.cmd == "campaign-new":
+        path = new_campaign(args.dir, args.name)
+        log(f"wrote {path}\nput photos named <parcel id>.jpg in {args.dir / 'photos'}, "
+            f"edit campaign.toml, then run campaign-init {args.dir}")
+        return {"config": str(path), "photos_dir": str(args.dir / "photos")}
+    if args.cmd == "campaign-init":
+        return init_campaign(args.dir, log=log)
+    if args.cmd == "campaign-import":
+        srcs = None if args.sources == "all" else [s.strip() for s in args.sources.split(",") if s.strip()]
+        return import_judgments(args.dir, args.src, srcs, not args.no_screens, log=log)
+    if args.cmd == "campaign-run":
+        from .campaign import read_config, store_for
+        from .runtime import load_spec, usage
+        reason = run_campaign(args.dir, max_calls=args.max_calls, max_gpu_hours=args.hours, log=log)
+        cfg = read_config(args.dir)
+        store = store_for(args.dir)
+        return {"reason": reason, "usage": usage(store, load_spec(store, cfg["name"]))}
+    if args.cmd == "analyze":
+        return _analyze(args, log)
+
+    from .runtime import load_spec, send_control, status
+    cfg, _ = _load_cfg(args)
+    store, campaign = resolve(args.campaign, args.store or cfg["paths"]["store"])
+    if load_spec(store, campaign) is None:
+        raise LookupError(f"no campaign {campaign!r} in {store.path}")
+    if args.cmd == "campaign-control":
+        extra = {"release_gpu": True} if args.release_gpu else {}
+        cid = send_control(store, campaign, args.command, origin="cli", **extra)
+        log(f"sent {args.command} to {campaign} (control {cid}); the loop applies it after the call in flight")
+        return {"campaign": campaign, "command": args.command, "control_id": cid, **extra}
+    st = status(store, campaign)
+    hb, u = st["heartbeat"] or {}, st["usage"]
+    log(f"{campaign}: {st['photos']} photos, {st['spec']['prompt_id']} via {st['spec']['judge_id']}")
+    log(f"  state {hb.get('state', 'never run')}, phase {hb.get('phase', '-')}, "
+        f"updated {hb.get('updated_at', '-')}")
+    log(f"  used {u['pair_calls']} pair calls, {u['screen_calls']} screens, {u['gpu_hours']:.2f} GPU h; "
+        f"budget calls {st['spec']['max_calls']}, hours {st['spec']['max_gpu_hours']}")
+    if hb.get("mean_se") is not None:
+        log(f"  mean SE {hb['mean_se']:.3f}, best gain {hb.get('best_gain')}, "
+            f"{hb.get('calls_per_hour')} calls/h, ETA {hb.get('eta_seconds')} s")
+    for e in st["recent_events"][:5]:
+        log(f"  {e['created_at']}  {e['event']}")
+    return st
+
+
+def _analyze(args, log) -> dict:
+    from . import analysis as A
+    from .campaign import read_config, store_for
+    cfg = read_config(args.dir)
+    store = store_for(args.dir)
+    cd = A.CampaignData(store, cfg["name"])
+    split = lambda s: [x.strip() for x in (s or "").split(",") if x.strip()]
+    need = {"groups": "--by", "head-to-head": "--by", "merge-candidates": "--by",
+            "compare-groupings": "--by", "hierarchy": "--levels"}[args.tool]
+    cols = split(args.levels if args.tool == "hierarchy" else args.by)
+    if not cols:
+        raise A.AnalysisError(f"analyze {args.tool} needs {need}")
+    load = list(dict.fromkeys(cols + ([args.within] if args.within else [])))
+    groups = A.load_groups(store, load, args.groups_file)
+    gs = groups.set_index("folio_id")
+    if args.tool == "groups":
+        res = A.group_summary(cd, gs[cols[0]], cols[0])
+    elif args.tool == "head-to-head":
+        res = A.head_to_head(cd, gs[cols[0]], cols[0], args.min_n)
+    elif args.tool == "compare-groupings":
+        res = A.compare_groupings(cd, groups, cols)
+    elif args.tool == "merge-candidates":
+        res = A.merge_candidates(cd, groups, cols[0], args.within, args.p_min)
+    else:
+        res = A.hierarchy(cd, groups, cols)
+    stem = f"analysis_{args.tool}_{'-'.join(load)}"
+    paths = A.write_outputs(res, cfg["dir"] / "outputs", stem)
+    log(A.text_report(res, args.top))
+    log("\nwrote " + ", ".join(str(q) for q in paths))
+    return {**res, "outputs": [str(q) for q in paths]}
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", type=Path, default=None, help="hotornot.toml (default: repo root)")
@@ -245,92 +327,75 @@ def main(argv=None) -> int:
     p13.add_argument("--seed", type=int, default=0)
     p13.add_argument("--out", type=Path, default=None, help="default: data/stage_a_sample.csv")
 
-    p16 = sub.add_parser("campaign-new", help="create a campaign folder with a campaign.toml template")
+    # -- campaigns (the runtime). Every command takes --json: stdout is then one JSON
+    # document ({"ok": true, ...} or {"ok": false, "error": ...}) and logs go to stderr.
+    def jflag(p):
+        p.add_argument("--json", action="store_true", help="machine-readable output on stdout")
+        return p
+
+    p16 = jflag(sub.add_parser("campaign-new", help="create a campaign folder with a campaign.toml template"))
     p16.add_argument("dir", type=Path)
     p16.add_argument("--name", default=None)
-    p17 = sub.add_parser("campaign-init", help="validate photos (+ optional CAMA), draw the sample, "
-                                               "register the campaign")
+    p17 = jflag(sub.add_parser("campaign-init", help="validate photos (+ optional CAMA), draw the sample, "
+                                                     "register the campaign"))
     p17.add_argument("dir", type=Path)
-    p17.add_argument("--json", action="store_true")
-    p18 = sub.add_parser("campaign-run", help="run a campaign until a stopping rule, stop, or Ctrl-C")
+    p18 = jflag(sub.add_parser("campaign-run", help="run a campaign until a stopping rule, stop, or Ctrl-C"))
     p18.add_argument("dir", type=Path)
     p18.add_argument("--max-calls", type=int, default=None, help="override the call budget")
     p18.add_argument("--hours", type=float, default=None, help="override the GPU-hour budget")
-
-    p19 = sub.add_parser("campaign-import", help="copy matching judgments (same judge, prompt, resolution) "
-                                                 "from another store into a campaign")
+    p19 = jflag(sub.add_parser("campaign-import", help="copy matching judgments (same judge, prompt, "
+                                                       "resolution) from another store into a campaign"))
     p19.add_argument("dir", type=Path)
     p19.add_argument("--from", dest="src", type=Path, required=True, help="source store.sqlite")
     p19.add_argument("--sources", default="bootstrap,random,swap",
                      help="comparison sources to copy, or 'all' (default: %(default)s, the design run)")
     p19.add_argument("--no-screens", action="store_true")
-    p19.add_argument("--json", action="store_true")
-
-    p14 = sub.add_parser("campaign-control", help="pause / resume / stop / drain a running campaign")
+    p14 = jflag(sub.add_parser("campaign-control", help="pause / resume / stop / drain a running campaign"))
     p14.add_argument("campaign", help="campaign folder, or a campaign name in --store")
     p14.add_argument("command", choices=["pause", "resume", "stop", "drain"])
     p14.add_argument("--release-gpu", action="store_true", help="with pause: unload the model")
     p14.add_argument("--store", type=Path, default=None)
-    p15 = sub.add_parser("campaign-status", help="spec, usage, heartbeat and recent events")
+    p15 = jflag(sub.add_parser("campaign-status", help="spec, usage, heartbeat and recent events"))
     p15.add_argument("campaign", help="campaign folder, or a campaign name in --store")
-    p15.add_argument("--json", action="store_true")
     p15.add_argument("--store", type=Path, default=None)
+    p20 = jflag(sub.add_parser("analyze", help="re-aggregate a campaign's comparisons by groupings (no GPU)"))
+    p20.add_argument("tool", choices=["groups", "hierarchy", "head-to-head", "compare-groupings",
+                                      "merge-candidates"])
+    p20.add_argument("dir", type=Path, help="campaign folder")
+    p20.add_argument("--by", default=None, help="grouping column(s); compare-groupings takes a comma list")
+    p20.add_argument("--levels", default=None,
+                     help="hierarchy: comma list, top level first, e.g. region,neighborhood")
+    p20.add_argument("--within", default=None, help="merge-candidates: only compare groups inside this parent")
+    p20.add_argument("--groups-file", type=Path, default=None,
+                     help="CSV with parcel_id + group columns (default: the campaign's CAMA snapshot)")
+    p20.add_argument("--min-n", type=int, default=1, help="head-to-head: minimum comparisons per pair")
+    p20.add_argument("--p-min", type=float, default=0.2,
+                     help="merge-candidates: p at or above this = indistinguishable")
+    p20.add_argument("--top", type=int, default=15, help="rows shown in the text report")
 
     args = ap.parse_args(argv)
 
-    if args.cmd in ("campaign-new", "campaign-init", "campaign-run", "campaign-import"):
-        from .campaign import CampaignError, import_judgments, init_campaign, new_campaign, run_campaign
+    campaign_cmds = ("campaign-new", "campaign-init", "campaign-run", "campaign-import",
+                     "campaign-control", "campaign-status", "analyze")
+    if args.cmd in campaign_cmds:
+        import sys
+        as_json = bool(getattr(args, "json", False))
+        log = (lambda *a, **k: print(*a, file=sys.stderr, **k)) if as_json else print
         try:
-            if args.cmd == "campaign-import":
-                srcs = None if args.sources == "all" else [s.strip() for s in args.sources.split(",") if s.strip()]
-                out = import_judgments(args.dir, args.src, srcs, not args.no_screens,
-                                       log=(lambda *a, **k: None) if args.json else print)
-                if args.json:
-                    print(json.dumps(out, indent=2))
-                return 0
-            if args.cmd == "campaign-new":
-                path = new_campaign(args.dir, args.name)
-                print(f"wrote {path}\nput photos named <parcel id>.jpg in {args.dir / 'photos'}, "
-                      f"edit campaign.toml, then run campaign-init {args.dir}")
-            elif args.cmd == "campaign-init":
-                out = init_campaign(args.dir, log=(lambda *a, **k: None) if args.json else print)
-                if args.json:
-                    print(json.dumps(out, indent=2, default=str))
-            else:
-                run_campaign(args.dir, max_calls=args.max_calls, max_gpu_hours=args.hours)
-        except CampaignError as e:
-            raise SystemExit(str(e))
-        return 0
-
-    if args.cmd in ("campaign-control", "campaign-status"):
-        from .campaign import resolve
-        from .runtime import load_spec, send_control, status
-        cfg, _ = _load_cfg(args)
-        store, campaign = resolve(args.campaign, args.store or cfg["paths"]["store"])
-        args.campaign = campaign
-        if load_spec(store, args.campaign) is None:
-            raise SystemExit(f"no campaign {args.campaign!r} in {store.path}")
-        if args.cmd == "campaign-control":
-            extra = {"release_gpu": True} if args.release_gpu else {}
-            cid = send_control(store, args.campaign, args.command, origin="cli", **extra)
-            print(f"sent {args.command} to {args.campaign} (control {cid}); "
-                  f"the loop applies it after the call in flight")
-            return 0
-        st = status(store, args.campaign)
-        if args.json:
-            print(json.dumps(st, indent=2, default=str))
-            return 0
-        hb, u = st["heartbeat"] or {}, st["usage"]
-        print(f"{args.campaign}: {st['photos']} photos, {st['spec']['prompt_id']} via {st['spec']['judge_id']}")
-        print(f"  state {hb.get('state', 'never run')}, phase {hb.get('phase', '-')}, "
-              f"updated {hb.get('updated_at', '-')}")
-        print(f"  used {u['pair_calls']} pair calls, {u['screen_calls']} screens, {u['gpu_hours']:.2f} GPU h; "
-              f"budget calls {st['spec']['max_calls']}, hours {st['spec']['max_gpu_hours']}")
-        if hb.get("mean_se") is not None:
-            print(f"  mean SE {hb['mean_se']:.3f}, best gain {hb.get('best_gain')}, "
-                  f"{hb.get('calls_per_hour')} calls/h, ETA {hb.get('eta_seconds')} s")
-        for e in st["recent_events"][:5]:
-            print(f"  {e['created_at']}  {e['event']}")
+            out = _campaign_cmd(args, log)
+        except Exception as e:
+            from .analysis import AnalysisError
+            from .campaign import CampaignError
+            from .runtime import PinMismatch
+            known = (CampaignError, AnalysisError, PinMismatch, LookupError, FileNotFoundError)
+            if as_json:
+                print(json.dumps({"ok": False, "error": str(e), "type": type(e).__name__}))
+                return 2
+            if isinstance(e, known):
+                raise SystemExit(str(e))
+            raise
+        if as_json:
+            print(json.dumps({"ok": True, **out}, indent=2, default=str))
         return 0
 
     if args.cmd == "one":
