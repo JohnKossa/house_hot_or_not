@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House photo ranking</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2330; --muted: #5d6677; --line: #dfe3ea;
+    --accent: #2f6fdf; --accent-ink: #ffffff; --accent-soft: #e8f0fd;
+    --good: #1e7f4f; --good-soft: #e5f4ec; --warn: #9a6200; --warn-soft: #fdf3e1;
+    --bad: #b3261e; --bad-soft: #fbe9e8; --code: #eef1f5;
+    --radius: 10px; --shadow: 0 1px 2px rgba(20, 30, 50, .06), 0 2px 8px rgba(20, 30, 50, .05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1b1f27; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2c3240;
+      --accent: #6b9cf5; --accent-ink: #0d1117; --accent-soft: #1f2b44;
+      --good: #5cc98f; --good-soft: #17301f; --warn: #e2b04a; --warn-soft: #33290f;
+      --bad: #f08079; --bad-soft: #3a1c1a; --code: #232834;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1100px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .brand { font-weight: 650; font-size: 16px; }
+  a { color: var(--accent); }
+  nav a { color: var(--muted); text-decoration: none; margin-right: 18px; padding: 4px 0; border-bottom: 2px solid transparent; }
+  nav a.on, nav a:hover { color: var(--ink); border-bottom-color: var(--accent); }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); margin: 16px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); cursor: pointer; }
+  .card:hover, .card:focus-visible { border-color: var(--accent); outline: none; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: 13px; }
+  input[type=text], input[type=number], select { font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  input[type=text] { width: 100%; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { font: inherit; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.danger { color: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--code); color: var(--muted); }
+  .pill.good { background: var(--good-soft); color: var(--good); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.run { background: var(--accent-soft); color: var(--accent); }
+  .note { border-left: 3px solid var(--line); padding: 6px 12px; margin: 10px 0; color: var(--muted); }
+  .note.good { border-color: var(--good); } .note.warn { border-color: var(--warn); } .note.bad { border-color: var(--bad); color: var(--ink); }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 4px; padding: 0; list-style: none; }
+  .steps li { font-size: 13px; padding: 4px 10px; border-radius: 99px; background: var(--code); color: var(--muted); }
+  .steps li.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .steps li.done { background: var(--accent-soft); color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tablewrap { overflow-x: auto; }
+  pre, code { background: var(--code); border-radius: 6px; font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
+  pre { padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; max-height: 320px; }
+  code { padding: 1px 5px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .metric { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .metric .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .metric .k { font-size: 12.5px; color: var(--muted); }
+  .progress { height: 8px; background: var(--code); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .progress > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+  .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; cursor: pointer; }
+  .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .choice input { margin-top: 4px; }
+  .choice b { display: block; }
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink); width: min(640px, 92vw); padding: 0; }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  .dlg-head { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .dlg-body { padding: 8px 18px; max-height: 50vh; overflow-y: auto; }
+  .dlg-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; }
+  .entry { display: block; width: 100%; text-align: left; border: none; border-radius: 6px; padding: 6px 8px; background: none; }
+  .entry:hover { background: var(--code); }
+  .error { color: var(--bad); }
+  .sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">House photo ranking</div>
+    <nav aria-label="Main">
+      <a href="#/" data-nav="list">Campaigns</a>
+      <a href="#/new" data-nav="new">New campaign</a>
+      <a href="#/machine" data-nav="machine">This computer</a>
+    </nav>
+  </div>
+</header>
+<main id="app" tabindex="-1"></main>
+<div id="live" class="sr" aria-live="polite"></div>
+
+<dialog id="browser" aria-labelledby="browser-title">
+  <div class="dlg-head"><h2 id="browser-title" style="margin:0">Choose a folder</h2>
+    <div class="small muted" id="browser-path"></div></div>
+  <div class="dlg-body" id="browser-list"></div>
+  <div class="dlg-foot"><span class="small muted" id="browser-info" style="margin-right:auto"></span>
+    <button type="button" id="browser-cancel">Cancel</button>
+    <button type="button" class="primary" id="browser-ok">Use this folder</button></div>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = "__HOTORNOT_TOKEN__";
+const app = document.getElementById("app");
+let timers = [];
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? "–" : (typeof x === "number" ? (Number.isInteger(x) ? x.toLocaleString() : x.toFixed(d)) : esc(x));
+const dur = (s) => s == null ? "–" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+function say(msg) { document.getElementById("live").textContent = msg; }
+
+async function api(method, path, body) {
+  const r = await fetch(path, {method, headers: {"X-Hotornot-Token": TOKEN, "Content-Type": "application/json"},
+                               body: body === undefined ? undefined : JSON.stringify(body)});
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* empty */ }
+  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return data;
+}
+const get = (p) => api("GET", p);
+const post = (p, b) => api("POST", p, b || {});
+
+function every(ms, fn) { fn(); const t = setInterval(fn, ms); timers.push(t); return t; }
+function clearTimers() { timers.forEach(clearInterval); timers = []; }
+
+function pollJob(id, onUpdate) {
+  return new Promise((resolve) => {
+    const t = setInterval(async () => {
+      try {
+        const j = await get(`/api/jobs/${id}`);
+        onUpdate(j);
+        if (j.state !== "running") { clearInterval(t); resolve(j); }
+      } catch (e) { clearInterval(t); resolve({state: "error", error: e.message, log: []}); }
+    }, 1000);
+    timers.push(t);
+  });
+}
+
+function table(rows, cols, opts = {}) {
+  if (!rows || !rows.length) return `<p class="muted small">${esc(opts.empty || "Nothing to show.")}</p>`;
+  cols = cols || Object.keys(rows[0]);
+  const isNum = (c) => rows.some((r) => typeof r[c] === "number");
+  const head = cols.map((c) => `<th class="${isNum(c) ? "num" : ""}">${esc((opts.labels || {})[c] || c.replace(/_/g, " "))}</th>`).join("");
+  const body = rows.map((r) => "<tr>" + cols.map((c) => {
+    const v = r[c];
+    if (typeof v === "boolean") return `<td>${v ? "yes" : ""}</td>`;
+    return `<td class="${typeof v === "number" ? "num" : ""}">${typeof v === "number" ? fmt(v, opts.digits ?? 3) : esc(v)}</td>`;
+  }).join("") + "</tr>").join("");
+  return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+const PHASES = {screening: "checking photos", bootstrap: "first comparisons", repair: "linking photos",
+  adaptive: "choosing comparisons", starting: "starting", budget_calls: "comparison limit reached",
+  budget_gpu_hours: "time limit reached", converged: "rankings stopped improving", target_mean_se: "precision target reached",
+  no_candidates: "nothing left to compare", too_few_photos: "too few photos", stop: "stopped by you",
+  drain: "stopped after batch", interrupted: "interrupted", error: "stopped by an error", stopped: "stopped"};
+const phase = (p) => PHASES[p] || String(p || "–").replace(/_/g, " ");
+function niceState(s) {
+  const m = /^stopped \((.*)\)$/.exec(String(s || ""));
+  return m ? `stopped: ${phase(m[1])}` : s;
+}
+
+function statePill(state, running) {
+  state = niceState(state);
+  const s = String(state || "");
+  const cls = running ? (s === "paused" ? "warn" : "run") : s.startsWith("stopped") ? "good" : s.includes("interrupted") ? "warn" : "";
+  return `<span class="pill ${cls}">${esc(s || "unknown")}</span>`;
+}
+
+// ---------- folder / file browser ----------
+const dlg = document.getElementById("browser");
+function browse({title, pickFile = false}) {
+  return new Promise((resolve) => {
+    document.getElementById("browser-title").textContent = title;
+    const okBtn = document.getElementById("browser-ok");
+    okBtn.style.display = pickFile ? "none" : "";
+    let current = "";
+    const load = async (path) => {
+      const list = document.getElementById("browser-list");
+      list.innerHTML = `<p class="muted small">Loading…</p>`;
+      try {
+        const d = await get(`/api/fs?path=${encodeURIComponent(path || "")}`);
+        current = d.path;
+        document.getElementById("browser-path").textContent = d.path || "Your computer";
+        document.getElementById("browser-info").textContent = d.path ? `${d.photos.toLocaleString()} photos here` : "";
+        let h = d.parent !== null && d.path ? `<button class="entry" data-dir="${esc(d.parent)}">⬑ Up one level</button>` : "";
+        h += d.dirs.map((n) => `<button class="entry" data-dir="${esc(d.path ? d.path.replace(/[\\/]$/, "") + (d.path.includes("\\") ? "\\" : "/") + n : n)}">📁 ${esc(n)}</button>`).join("");
+        if (pickFile) h += d.files.map((n) => `<button class="entry" data-file="${esc(d.path.replace(/[\\/]$/, "") + (d.path.includes("\\") ? "\\" : "/") + n)}">📄 ${esc(n)}</button>`).join("");
+        list.innerHTML = h || `<p class="muted small">Empty folder.</p>`;
+        list.querySelectorAll("[data-dir]").forEach((b) => b.onclick = () => load(b.dataset.dir));
+        list.querySelectorAll("[data-file]").forEach((b) => b.onclick = () => { dlg.close(); resolve(b.dataset.file); });
+      } catch (e) { list.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+    };
+    okBtn.onclick = () => { dlg.close(); resolve(current || null); };
+    document.getElementById("browser-cancel").onclick = () => { dlg.close(); resolve(null); };
+    dlg.showModal();
+    load("");
+  });
+}
+
+// ---------- campaigns list ----------
+async function viewList() {
+  app.innerHTML = `<div class="row spread"><div><h1>Campaigns</h1><p class="muted">Each campaign ranks one set of photos on one question.</p></div>
+    <a href="#/new"><button class="primary">New campaign</button></a></div><div id="cards" class="grid" style="margin-top:16px"></div>`;
+  every(4000, async () => {
+    let d;
+    try { d = await get("/api/campaigns"); } catch (e) { document.getElementById("cards").innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    const cards = document.getElementById("cards");
+    if (!cards) return;
+    if (!d.campaigns.length) {
+      cards.innerHTML = `<div class="panel" style="grid-column:1/-1"><h2>No campaigns yet</h2><p>Start with <a href="#/new">New campaign</a>: you'll pick a folder of photos named by parcel id, optionally your CAMA extract, and how long to run.</p></div>`;
+      return;
+    }
+    cards.innerHTML = d.campaigns.map((c) => {
+      const u = c.usage || {};
+      const pct = c.max_calls ? Math.min(100, 100 * (u.pair_calls || 0) / c.max_calls) : null;
+      return `<div class="card" tabindex="0" role="link" data-name="${esc(c.campaign)}">
+        <div class="row spread"><h2 style="margin:0">${esc(c.campaign)}</h2>${c.initialized ? statePill(c.state, c.running) : `<span class="pill warn">not set up</span>`}</div>
+        ${c.error ? `<p class="error small">${esc(c.error)}</p>` : c.initialized ? `<p class="muted small">${fmt(c.photos)} photos · ${esc(c.scale)} · ${esc(c.profile)}</p>
+        <p class="small">${fmt(u.pair_calls)} comparisons${c.max_calls ? ` of ${fmt(c.max_calls)}` : ""} · ${fmt(u.gpu_hours, 2)} GPU h</p>
+        ${pct !== null ? `<div class="progress"><div style="width:${pct}%"></div></div>` : ""}` : ""}
+      </div>`;
+    }).join("");
+    cards.querySelectorAll(".card").forEach((el) => {
+      const go = () => location.hash = `#/c/${encodeURIComponent(el.dataset.name)}`;
+      el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    });
+  });
+}
+
+// ---------- this computer ----------
+function doctorHTML(d) {
+  const lvl = {ok: "good", warning: "warn", error: "bad"};
+  const checks = d.checks.map((c) => `<tr><td><span class="pill ${lvl[c.level]}">${c.level === "ok" ? "ok" : c.level}</span></td><td>${esc(c.check)}</td><td>${esc(c.detail)}</td></tr>`).join("");
+  const prof = d.profiles.map((p) => `<tr><td><b>${esc(p.profile)}</b></td><td>${esc(p.model.split("/")[1])} · ${esc(p.weights)}</td>
+    <td>${p.status === "validated" ? `<span class="pill good">validated</span>` : `<span class="pill">untested</span>`}</td>
+    <td>${p.fits ? "fits" : `<span class="muted">${esc(p.why)}</span>`}</td><td>${p.cached ? "downloaded" : `~${fmt(p.download_gb, 1)} GB to download`}</td></tr>`).join("");
+  const rec = d.recommendation;
+  return `<div class="tablewrap"><table><tbody>${checks}</tbody></table></div>
+    <h3>Model sizes</h3><div class="tablewrap"><table><thead><tr><th>Profile</th><th>Model</th><th>Status</th><th>This GPU</th><th>Weights</th></tr></thead><tbody>${prof}</tbody></table></div>
+    ${rec ? `<div class="note good"><b>Recommended: ${esc(rec.profile)}</b> — ${esc(rec.note)}</div>` : `<div class="note bad">No profile fits this computer. See the checks above.</div>`}`;
+}
+
+async function viewMachine() {
+  app.innerHTML = `<h1>This computer</h1><p class="muted">What this computer can run. Nothing is downloaded or sent anywhere by this check.</p><div class="panel" id="doc"><p class="muted">Checking…</p></div>`;
+  try { document.getElementById("doc").innerHTML = doctorHTML(await get("/api/doctor")); }
+  catch (e) { document.getElementById("doc").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+
+// ---------- wizard ----------
+const W = {step: 0, name: "", photos: "", scan: null, useCama: false, seed: "", camaCols: null, columns: {}, camaCheck: null,
+           doctor: null, profile: "", settings: null, weightsReady: false, selftest: null, scales: null,
+           scale: "condition", screen: "visible", sampleMode: "all", sample: 500, budgetMode: "hours", hours: 4, calls: 4000};
+const STEPS = ["Photos", "CAMA extract", "This computer", "Model check", "What to measure", "Review"];
+
+function wizardShell(inner, {canNext = true, nextLabel = "Next"} = {}) {
+  app.innerHTML = `<h1>New campaign</h1>
+    <ol class="steps" aria-label="Steps">${STEPS.map((s, i) => `<li class="${i === W.step ? "on" : i < W.step ? "done" : ""}" ${i === W.step ? 'aria-current="step"' : ""}>${i + 1}. ${s}</li>`).join("")}</ol>
+    <div class="panel">${inner}</div>
+    <div class="row spread"><button id="back" ${W.step === 0 ? "disabled" : ""}>Back</button>
+      ${W.step < STEPS.length - 1 ? `<button class="primary" id="next" ${canNext ? "" : "disabled"}>${nextLabel}</button>` : ""}</div>`;
+  document.getElementById("back").onclick = () => { W.step--; renderWizard(); };
+  const nx = document.getElementById("next");
+  if (nx) nx.onclick = () => { W.step++; renderWizard(); };
+  app.focus();
+}
+
+function setNext(ok) { const b = document.getElementById("next"); if (b) b.disabled = !ok; }
+
+function scanHTML(s) {
+  const iss = Object.entries(s.issues).filter(([, v]) => v.count);
+  const names = {not_a_photo: "files that aren't photos (ignored)", bad_name: "names that don't look like parcel ids (skipped)",
+                 second_photo_for_parcel: "second photos for the same parcel (first one kept)", unreadable_in_sample: "unreadable images in the sample checked"};
+  return `<div class="note ${s.ok ? "good" : "bad"}"><b>${fmt(s.photos)} photos found</b>, about ${fmt(s.usable_estimate)} usable.
+    Example parcel ids: ${s.examples.map((x) => `<code>${esc(x)}</code>`).join(" ")}</div>
+    ${iss.length ? `<ul class="small">${iss.map(([k, v]) => `<li>${fmt(v.count)} ${names[k]}${v.examples.length ? `: ${v.examples.map(esc).join(", ")}` : ""}</li>`).join("")}</ul>` : `<p class="small muted">No problems in the quick check. Every photo is checked again when the campaign is created.</p>`}`;
+}
+
+async function stepPhotos() {
+  wizardShell(`<h2>Name and photos</h2>
+    <label for="nm">Campaign name <span class="hint">letters, digits, dashes; becomes the folder name</span></label>
+    <input type="text" id="nm" value="${esc(W.name)}" placeholder="e.g. county-condition-2026" autocomplete="off">
+    <label for="ph">Photo folder <span class="hint">one photo per parcel, named by parcel id, e.g. <code>10000007.jpg</code></span></label>
+    <div class="row"><input type="text" id="ph" value="${esc(W.photos)}" placeholder="C:\\photos\\front" style="flex:1"><button id="br">Browse…</button><button id="chk">Check photos</button></div>
+    <div id="scan">${W.scan ? scanHTML(W.scan) : ""}</div>`, {canNext: false});
+  const valid = () => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(W.name) && W.scan && W.scan.ok && W.scan.folder === W.photos;
+  const nm = document.getElementById("nm"), ph = document.getElementById("ph");
+  nm.oninput = () => { W.name = nm.value.trim(); setNext(valid()); };
+  ph.oninput = () => { W.photos = ph.value.trim(); setNext(valid()); };
+  const check = async () => {
+    const box = document.getElementById("scan");
+    box.innerHTML = `<p class="muted">Looking at the folder…</p>`;
+    try { W.scan = await post("/api/wizard/photos", {path: W.photos}); W.photos = W.scan.folder; ph.value = W.photos; box.innerHTML = scanHTML(W.scan); }
+    catch (e) { W.scan = null; box.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+    setNext(valid());
+  };
+  document.getElementById("chk").onclick = check;
+  document.getElementById("br").onclick = async () => { const p = await browse({title: "Choose the photo folder"}); if (p) { W.photos = p; ph.value = p; check(); } };
+  setNext(valid());
+}
+
+const COLMAP = [["id", "Parcel id", "required: matches the photo names"], ["grade", "Quality grade", "numbers or codes"],
+                ["year_built", "Year built", ""], ["effective_year", "Effective year built", "or effective age below"],
+                ["effective_age", "Effective age", "only if there's no effective year"], ["neighborhood", "Neighborhood", "for grouping"]];
+
+function camaMapHTML() {
+  const c = W.camaCols;
+  const opt = (k) => `<option value="">(none)</option>` + c.columns.map((x) => `<option ${W.columns[k] === x ? "selected" : ""}>${esc(x)}</option>`).join("");
+  const used = new Set(Object.values(W.columns).filter(Boolean));
+  const extra = c.columns.filter((x) => !used.has(x));
+  return `<h3>Match your columns</h3><p class="small muted">We guessed where we could; check each one.</p>
+    ${COLMAP.map(([k, lab, hint]) => `<label for="col-${k}">${lab} <span class="hint">${hint}</span></label><select id="col-${k}" data-k="${k}">${opt(k)}</select>`).join("")}
+    <label>Other columns to keep for grouping <span class="hint">e.g. style, region; used by the analysis tools</span></label>
+    <div class="row small">${extra.map((x) => `<label style="font-weight:400;margin:0"><input type="checkbox" data-extra="${esc(x)}" ${(W.columns.extra || []).includes(x) ? "checked" : ""}> ${esc(x)}</label>`).join("")}</div>
+    <h3>First rows</h3>${table(c.sample, c.columns.slice(0, 8))}
+    <div class="row" style="margin-top:12px"><button id="validate" class="primary">Check the extract</button></div>
+    <div id="camacheck">${W.camaCheck ? camaCheckHTML(W.camaCheck) : ""}</div>`;
+}
+
+function camaCheckHTML(r) {
+  if (!r.ok) {
+    if (r.needs_grade_order) return `<div class="note warn">${esc(r.error)}</div>
+      <label for="gorder">Grade codes, worst to best, separated by commas</label>
+      <input type="text" id="gorder" value="${esc((W.columns.grade_order || r.grade_values).join(", "))}">
+      <p class="small muted">Values found: ${r.grade_values.map((x) => `<code>${esc(x)}</code>`).join(" ")}</p>`;
+    return `<div class="note bad">${esc(r.error)}</div>`;
+  }
+  return `<div class="note good"><b>${fmt(r.rows)} rows read.</b> ${r.photos_matched !== undefined ? `${fmt(r.photos_matched)} of your photos have a row${r.photos_without_row ? `; ${fmt(r.photos_without_row)} photos have none (they're kept, just without CAMA data)` : ""}.` : ""}
+    ${r.grades ? `<br>Grades: ${Object.entries(r.grades).map(([g, n]) => `${esc(g)}: ${fmt(n)}`).join(", ")}.` : ""}
+    ${r.cells_possible ? "<br>Grade and year built are both present, so comparisons will focus on similar houses." : ""}</div>`;
+}
+
+async function stepCama() {
+  wizardShell(`<h2>CAMA extract <span class="hint">(optional)</span></h2>
+    <p>With your CAMA extract the program compares similar houses (same grade and era) and can list where the photos disagree with your records. Without it, photos are ranked against each other only. You can add it later.</p>
+    <label class="choice"><input type="radio" name="cm" value="no" ${W.useCama ? "" : "checked"}><span><b>Photos only</b><span class="small muted">Rank the photos against each other.</span></span></label>
+    <label class="choice"><input type="radio" name="cm" value="yes" ${W.useCama ? "checked" : ""}><span><b>Use my CAMA extract</b><span class="small muted">A CSV with one row per parcel.</span></span></label>
+    <div id="camabox"></div>`, {canNext: true});
+  const box = document.getElementById("camabox");
+  const ok = () => !W.useCama || (W.camaCheck && W.camaCheck.ok);
+  const wire = () => {
+    box.querySelectorAll("select[data-k]").forEach((s) => s.onchange = () => { W.columns[s.dataset.k] = s.value; W.camaCheck = null; render(); });
+    box.querySelectorAll("[data-extra]").forEach((cb) => cb.onchange = () => {
+      const e = new Set(W.columns.extra || []); cb.checked ? e.add(cb.dataset.extra) : e.delete(cb.dataset.extra); W.columns.extra = [...e]; });
+    const v = document.getElementById("validate");
+    if (v) v.onclick = async () => {
+      const go = document.getElementById("gorder");
+      if (go) W.columns.grade_order = go.value.split(",").map((x) => x.trim()).filter(Boolean);
+      const out = document.getElementById("camacheck");
+      out.innerHTML = `<p class="muted">Reading the extract…</p>`;
+      try { W.camaCheck = await post("/api/wizard/cama-check", {path: W.seed, columns: W.columns, photos: W.photos}); }
+      catch (e) { W.camaCheck = {ok: false, error: e.message}; }
+      out.innerHTML = camaCheckHTML(W.camaCheck); wire(); setNext(ok());
+    };
+  };
+  const render = () => {
+    if (!W.useCama) { box.innerHTML = ""; setNext(true); return; }
+    box.innerHTML = `<label for="sd">Extract file (CSV)</label>
+      <div class="row"><input type="text" id="sd" value="${esc(W.seed)}" style="flex:1" placeholder="C:\\data\\cama_extract.csv"><button id="sdb">Browse…</button><button id="sdl">Read columns</button></div>
+      <div id="map">${W.camaCols ? camaMapHTML() : ""}</div>`;
+    const sd = document.getElementById("sd");
+    sd.oninput = () => { W.seed = sd.value.trim(); W.camaCols = null; W.camaCheck = null; setNext(ok()); };
+    const load = async () => {
+      const m = document.getElementById("map"); m.innerHTML = `<p class="muted">Reading…</p>`;
+      try { W.camaCols = await post("/api/wizard/cama-columns", {path: W.seed}); W.columns = {...W.camaCols.guesses, extra: []}; W.camaCheck = null; render(); }
+      catch (e) { m.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+    };
+    document.getElementById("sdl").onclick = load;
+    document.getElementById("sdb").onclick = async () => { const f = await browse({title: "Choose the extract (CSV)", pickFile: true}); if (f) { W.seed = f; sd.value = f; load(); } };
+    wire(); setNext(ok());
+  };
+  document.querySelectorAll("input[name=cm]").forEach((r) => r.onchange = () => { W.useCama = r.value === "yes"; render(); });
+  render();
+}
+
+async function stepMachine() {
+  wizardShell(`<h2>This computer</h2><p class="muted">Picks a model size that fits your graphics card.</p><div id="doc"><p class="muted">Checking…</p></div><div id="pick"></div>`, {canNext: false});
+  try {
+    W.doctor = W.doctor || await get("/api/doctor");
+    document.getElementById("doc").innerHTML = doctorHTML(W.doctor);
+    const fits = W.doctor.profiles.filter((p) => p.fits);
+    if (!W.profile && W.doctor.recommendation) W.profile = W.doctor.recommendation.profile;
+    document.getElementById("pick").innerHTML = fits.length ? `<h3>Model size for this campaign</h3>` + fits.map((p) => `
+      <label class="choice"><input type="radio" name="pf" value="${esc(p.profile)}" ${W.profile === p.profile ? "checked" : ""}>
+      <span><b>${esc(p.profile)} ${p.status === "validated" ? `<span class="pill good">validated</span>` : `<span class="pill">untested — run the model check next</span>`}</b>
+      <span class="small muted">${esc(p.model)} · ${esc(p.weights)} · ${p.cached ? "already downloaded" : `~${fmt(p.download_gb, 1)} GB download`}</span></span></label>`).join("")
+      + `<p class="small muted">The model size is fixed for the life of a campaign: a different model is a different judge.</p>` : "";
+    document.querySelectorAll("input[name=pf]").forEach((r) => r.onchange = () => { W.profile = r.value; W.weightsReady = false; W.selftest = null; setNext(true); });
+    setNext(!!W.profile && fits.some((p) => p.profile === W.profile));
+  } catch (e) { document.getElementById("doc").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+
+function jobBox(id) { return `<div id="${id}"></div>`; }
+function renderJob(el, j, doneText) {
+  el.innerHTML = `${j.state === "running" ? `<p class="muted">Working… ${dur(j.seconds)}</p>` : j.state === "done" ? `<p class="small" style="color:var(--good)">${esc(doneText)}</p>` : `<div class="note bad">${esc(j.error)}</div>`}
+    ${j.log && j.log.length ? `<pre aria-label="log">${esc(j.log.slice(-12).join("\n"))}</pre>` : ""}`;
+}
+
+async function stepModel() {
+  const p = W.doctor.profiles.find((x) => x.profile === W.profile);
+  W.weightsReady = W.weightsReady || p.cached;
+  W.settings = W.settings || await get("/api/settings");
+  wizardShell(`<h2>Model check</h2>
+    <h3>1. Model weights</h3>
+    ${W.weightsReady ? `<p>The <b>${esc(p.profile)}</b> model is downloaded.</p>` : `<p>The <b>${esc(p.profile)}</b> model needs a one-time download of about ${fmt(p.download_gb, 1)} GB from Hugging Face. This is the only time the program goes online; your photos and data never leave this computer. You can also skip this: the download then happens when the campaign first runs.</p><button id="dl" class="primary">Download now</button>`}
+    ${jobBox("dljob")}
+    <h3>2. Self-test <span class="hint">optional, about 5 minutes on the graphics card</span></h3>
+    ${W.settings.checkset ? `<p>Runs a few known photo pairs in both orders to confirm everything is set up right and the model has no preference for the first or second photo.</p>
+      <button id="st" ${W.weightsReady ? "" : "disabled"}>Run self-test</button>` : `<p class="muted">No check set is bundled with this install, so the self-test isn't available.</p>`}
+    ${jobBox("stjob")}${W.selftest ? selftestHTML(W.selftest) : ""}`, {canNext: true});
+  const dl = document.getElementById("dl");
+  if (dl) dl.onclick = async () => {
+    dl.disabled = true;
+    try {
+      const j = await post("/api/models/download", {profile: W.profile});
+      const fin = await pollJob(j.id, (x) => renderJob(document.getElementById("dljob"), x, "Downloaded."));
+      if (fin.state === "done") { W.weightsReady = true; W.doctor = null; W.doctor = await get("/api/doctor"); stepModel(); }
+      else dl.disabled = false;
+    } catch (e) { document.getElementById("dljob").innerHTML = `<p class="error">${esc(e.message)}</p>`; dl.disabled = false; }
+  };
+  const st = document.getElementById("st");
+  if (st) st.onclick = async () => {
+    st.disabled = true;
+    try {
+      const j = await post("/api/selftest", {profile: W.profile});
+      const fin = await pollJob(j.id, (x) => renderJob(document.getElementById("stjob"), x, "Self-test finished."));
+      if (fin.state === "done") { W.selftest = fin.result; stepModel(); } else st.disabled = false;
+    } catch (e) { document.getElementById("stjob").innerHTML = `<p class="error">${esc(e.message)}</p>`; st.disabled = false; }
+  };
+}
+
+function selftestHTML(r) {
+  const rows = Object.entries(r.groups).map(([g, v]) => ({group: g, required: v.gated ? "yes" : "info", result: v.passed ? "pass" : "FAIL",
+    accuracy: v.accuracy_both_orders, order_flips: v.order_flip_rate, first_slot_bias: v.control_first_bias,
+    note: v.failures.length ? v.failures.join("; ") : (v.notes || []).length ? "ties on this trait question lean to one photo; doesn't affect rankings" : ""}));
+  return `<div class="note ${r.passed ? "good" : "bad"}"><b>${esc(r.verdict)}</b></div>${table(rows, null, {digits: 2})}`;
+}
+
+async function stepMeasure() {
+  W.scales = W.scales || await get("/api/scales");
+  const n = W.scan ? W.scan.usable_estimate : 0;
+  wizardShell(`<h2>What to measure</h2>
+    <label>Question</label>
+    ${W.scales.scales.map((s) => `<label class="choice"><input type="radio" name="sc" value="${esc(s.name)}" ${W.scale === s.name ? "checked" : ""}><span><b>${esc(s.name)}</b><span class="small">“${esc(s.question)}”</span><span class="small muted">${esc(s.guidance)}</span></span></label>`).join("")}
+    ${W.scales.screens.length ? `<label class="choice" style="margin-top:12px"><input type="checkbox" id="scr" ${W.screen ? "checked" : ""}><span><b>Check each photo for visibility first</b><span class="small muted">About 1 second per photo. Photos where trees or shade hide the house count for less.</span></span></label>` : ""}
+    <label>Which photos</label>
+    <label class="choice"><input type="radio" name="sm" value="all" ${W.sampleMode === "all" ? "checked" : ""}><span><b>All ${fmt(n)} photos</b></span></label>
+    <label class="choice"><input type="radio" name="sm" value="sample" ${W.sampleMode === "sample" ? "checked" : ""}><span><b>A sample of <input type="number" id="smn" min="20" step="50" value="${W.sample}" style="width:110px"> photos</b><span class="small muted">${W.useCama ? "Spread across grades." : "Chosen at random."} A sample is a good first run.</span></span></label>
+    <label>How long to run</label>
+    <label class="choice"><input type="radio" name="bm" value="hours" ${W.budgetMode === "hours" ? "checked" : ""}><span><b>Up to <input type="number" id="bh" min="0.1" step="0.5" value="${W.hours}" style="width:90px"> hours of graphics-card time</b></span></label>
+    <label class="choice"><input type="radio" name="bm" value="calls" ${W.budgetMode === "calls" ? "checked" : ""}><span><b>Up to <input type="number" id="bc" min="10" step="500" value="${W.calls}" style="width:110px"> comparisons</b></span></label>
+    <label class="choice"><input type="radio" name="bm" value="none" ${W.budgetMode === "none" ? "checked" : ""}><span><b>Until the rankings stop improving</b><span class="small muted">You can pause or stop it at any time.</span></span></label>
+    <div id="est" class="note"></div>`, {canNext: true});
+  const est = () => {
+    const photos = W.sampleMode === "sample" ? Math.min(W.sample, n) : n;
+    const calls = Math.round(photos * 4);
+    const perCall = W.profile === "standard" ? 2.4 : null;
+    const screens = W.screen ? photos : 0;
+    document.getElementById("est").innerHTML = `About ${fmt(calls)} comparisons gives every photo ~8 matchups${perCall ? `, roughly <b>${dur(calls * perCall + screens)}</b> on this model` : " (time per comparison for this model is measured once it runs)"}.
+      ${W.budgetMode === "hours" && perCall ? ` ${W.hours} h covers about ${fmt(Math.round(Math.max(0, W.hours * 3600 - screens) / perCall))} comparisons.` : ""}`;
+  };
+  document.querySelectorAll("input[name=sc]").forEach((r) => r.onchange = () => { W.scale = r.value; });
+  const scr = document.getElementById("scr"); if (scr) scr.onchange = () => { W.screen = scr.checked ? W.scales.screens[0].name : ""; est(); };
+  document.querySelectorAll("input[name=sm]").forEach((r) => r.onchange = () => { W.sampleMode = r.value; est(); });
+  document.querySelectorAll("input[name=bm]").forEach((r) => r.onchange = () => { W.budgetMode = r.value; est(); });
+  document.getElementById("smn").oninput = (e) => { W.sample = Math.max(20, parseInt(e.target.value || "0", 10)); est(); };
+  document.getElementById("bh").oninput = (e) => { W.hours = Math.max(0.1, parseFloat(e.target.value || "0")); est(); };
+  document.getElementById("bc").oninput = (e) => { W.calls = Math.max(10, parseInt(e.target.value || "0", 10)); est(); };
+  est();
+}
+
+function wizardSpec() {
+  return {name: W.name, photos: W.photos, seed: W.useCama ? W.seed : "", columns: W.useCama ? W.columns : {},
+          profile: W.profile, scale: W.scale, screen: W.screen, sample: W.sampleMode === "sample" ? W.sample : 0,
+          max_gpu_hours: W.budgetMode === "hours" ? W.hours : 0, max_calls: W.budgetMode === "calls" ? W.calls : 0};
+}
+
+async function stepReview() {
+  const s = wizardSpec();
+  const rows = [["Name", s.name], ["Photos", `${s.photos} (${fmt(W.scan.usable_estimate)} usable)`],
+                ["CAMA extract", s.seed || "none — photos only"], ["Model", s.profile], ["Question", s.scale],
+                ["Visibility check", s.screen ? "yes" : "no"], ["Photos used", s.sample ? `sample of ${fmt(s.sample)}` : "all"],
+                ["Run limit", s.max_gpu_hours ? `${s.max_gpu_hours} GPU hours` : s.max_calls ? `${fmt(s.max_calls)} comparisons` : "until rankings stop improving"]];
+  wizardShell(`<h2>Review</h2>
+    <div class="tablewrap"><table><tbody>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td style="white-space:normal">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="small muted">Creating the campaign checks every photo and records the settings. Your photos and extract stay where they are; nothing is copied or sent anywhere.</p>
+    <div class="row"><button class="primary" id="create">Create campaign</button></div>${jobBox("cjob")}<div id="after"></div>`);
+  document.getElementById("create").onclick = async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const j = await post("/api/wizard/create", s);
+      const fin = await pollJob(j.id, (x) => renderJob(document.getElementById("cjob"), x, "Campaign created."));
+      if (fin.state !== "done") { ev.target.disabled = false; return; }
+      document.getElementById("after").innerHTML = `<h3>Setup report</h3><pre>${esc(fin.result.report || "")}</pre>
+        <div class="row"><button class="primary" id="startnow">Start the run now</button><a href="#/c/${encodeURIComponent(s.name)}"><button>Open the campaign</button></a></div>`;
+      document.getElementById("startnow").onclick = async (e2) => {
+        e2.target.disabled = true;
+        try { await post(`/api/campaigns/${encodeURIComponent(s.name)}/start`, {}); location.hash = `#/c/${encodeURIComponent(s.name)}`; }
+        catch (e) { document.getElementById("after").insertAdjacentHTML("beforeend", `<p class="error">${esc(e.message)}</p>`); e2.target.disabled = false; }
+      };
+      say("Campaign created");
+    } catch (e) { document.getElementById("cjob").innerHTML = `<p class="error">${esc(e.message)}</p>`; ev.target.disabled = false; }
+  };
+}
+
+function renderWizard() {
+  clearTimers();
+  [stepPhotos, stepCama, stepMachine, stepModel, stepMeasure, stepReview][W.step]();
+}
+
+// ---------- dashboard ----------
+async function viewCampaign(name) {
+  const enc = encodeURIComponent(name);
+  app.innerHTML = `<p class="small"><a href="#/">← Campaigns</a></p>
+    <div class="row spread"><div><h1>${esc(name)}</h1><div id="sub" class="muted"></div></div><div id="pill"></div></div>
+    <div class="metrics" id="metrics" style="margin-top:14px"></div>
+    <div class="panel"><div class="row spread"><h2 style="margin:0">Run</h2><div class="row" id="ctl"></div></div><div id="ctlmsg" class="small"></div><div id="prog"></div></div>
+    <div class="panel"><div class="row spread"><h2 style="margin:0">Rankings</h2><span class="small muted">Higher = better on this campaign's question</span></div>
+      <div class="grid" style="margin-top:8px"><div><h3>Top</h3><div id="top"></div></div><div><h3>Bottom</h3><div id="bottom"></div></div></div></div>
+    <div class="panel"><h2>Groups and neighborhoods</h2><div id="an"></div></div>
+    <div class="panel"><h2>Recent activity</h2><div id="events"></div><div id="report"></div></div>`;
+  let last = null;
+  const refreshScores = async () => {
+    try {
+      const [t, b] = await Promise.all([get(`/api/campaigns/${enc}/scores?limit=10&order=best_first`), get(`/api/campaigns/${enc}/scores?limit=10&order=worst_first`)]);
+      const cols = ["parcel_id", "score", "se", "n_comparisons"];
+      document.getElementById("top").innerHTML = table(t.rows, cols, {labels: {se: "± SE", n_comparisons: "comparisons"}});
+      document.getElementById("bottom").innerHTML = table(b.rows, cols, {labels: {se: "± SE", n_comparisons: "comparisons"}});
+    } catch (e) {
+      const msg = /no comparisons/.test(e.message) ? "Rankings appear after the first comparisons." : e.message;
+      document.getElementById("top").innerHTML = `<p class="muted small">${esc(msg)}</p>`; document.getElementById("bottom").innerHTML = "";
+    }
+  };
+  const control = async (command, extra = {}) => {
+    const m = document.getElementById("ctlmsg");
+    try { const r = await post(`/api/campaigns/${enc}/control`, {command, ...extra}); m.textContent = `Sent “${command}”: ${r.note}.`; say(m.textContent); }
+    catch (e) { m.innerHTML = `<span class="error">${esc(e.message)}</span>`; }
+  };
+  const draw = (st) => {
+    const hb = st.heartbeat || {}, u = st.usage, sp = st.spec;
+    const running = !!st.active_pid, state = running ? hb.state : (hb.state === "stopped" ? `stopped (${hb.phase})` : hb.state ? "not running" : "never run");
+    document.getElementById("pill").innerHTML = statePill(state, running);
+    document.getElementById("sub").textContent = `${fmt(st.photos)} photos · ${sp.prompt_id} · ${st.profile}`;
+    const budget = sp.max_calls ? `of ${fmt(sp.max_calls)}` : sp.max_gpu_hours ? `limit ${sp.max_gpu_hours} GPU h` : "no limit";
+    document.getElementById("metrics").innerHTML = [
+      [fmt(st.comparisons_total ?? u.pair_calls), st.comparisons_imported ? `comparisons (${fmt(st.comparisons_imported)} imported; ${fmt(u.pair_calls)} run here, ${budget})` : `comparisons (${budget})`],
+      [fmt(u.gpu_hours, 2), "GPU hours used"],
+      [running ? fmt(hb.calls_per_hour, 0) : "–", "comparisons / hour"], [fmt(hb.mean_se, 3), "average uncertainty (SE)"],
+      [running && hb.eta_seconds != null ? dur(hb.eta_seconds) : "–", "time left (estimate)"], [esc(phase(hb.phase)), "phase"]]
+      .map(([v, k]) => `<div class="metric"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+    const pct = sp.max_calls ? 100 * u.pair_calls / sp.max_calls : sp.max_gpu_hours ? 100 * u.gpu_hours / sp.max_gpu_hours : null;
+    document.getElementById("prog").innerHTML = pct !== null ? `<div class="progress" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${Math.min(100, pct)}%"></div></div>` : "";
+    const key = `${running}|${hb.state}`;
+    if (key !== last) {
+      last = key;
+      const ctl = document.getElementById("ctl");
+      if (!running) {
+        ctl.innerHTML = `<button class="primary" id="b-start">${u.pair_calls ? "Continue run" : "Start run"}</button>`;
+        document.getElementById("b-start").onclick = async (e) => {
+          e.target.disabled = true;
+          try { await post(`/api/campaigns/${enc}/start`, {}); document.getElementById("ctlmsg").textContent = "Starting… the model takes a minute to load."; }
+          catch (err) { document.getElementById("ctlmsg").innerHTML = `<span class="error">${esc(err.message)}</span>`; e.target.disabled = false; }
+        };
+      } else {
+        ctl.innerHTML = (hb.state === "paused" ? `<button class="primary" id="b-resume">Resume</button>`
+          : `<button id="b-pause">Pause</button><button id="b-pausefree" title="Pause and unload the model so the graphics card is free">Pause &amp; free GPU</button>`)
+          + `<button id="b-drain" title="Finish the current batch, save, then stop">Finish batch &amp; stop</button><button class="danger" id="b-stop">Stop</button>`;
+        const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+        on("b-pause", () => control("pause")); on("b-pausefree", () => control("pause", {release_gpu: true}));
+        on("b-resume", () => control("resume")); on("b-drain", () => control("drain"));
+        on("b-stop", () => { if (confirm("Stop this run? It saves the results so far; you can continue later.")) control("stop"); });
+      }
+    }
+    document.getElementById("events").innerHTML = table(st.recent_events.slice(0, 8).map((e) => ({when: e.created_at.replace("T", " ").replace("+00:00", " UTC"), event: e.event})), null, {empty: "No activity yet."});
+    document.getElementById("report").innerHTML = st.init_report ? `<details><summary class="small">Setup report</summary><pre>${esc(st.init_report)}</pre></details>
+      <p class="small muted">Results and analysis files: <code>${esc(st.outputs_dir)}</code></p>` : "";
+  };
+  let tick = 0;
+  every(3000, async () => {
+    try { const st = await get(`/api/campaigns/${enc}`); if (!document.getElementById("metrics")) return; draw(st); if (tick++ % 10 === 0) refreshScores(); }
+    catch (e) { const s = document.getElementById("sub"); if (s) s.innerHTML = `<span class="error">${esc(e.message)}</span>`; }
+  });
+  analysisPanel(enc);
+}
+
+const ALABELS = {mean_score: "average score", se: "± SE", se_population: "± SE (whole group)",
+  sd_within: "spread within", cross_group_comparisons: "links to other groups", linked_by_bridge: "weakly linked",
+  disconnected: "not comparable", images: "photos", own_effect: "own effect", effect: "effect",
+  comparisons: "comparisons", p_a_better: "share judged better", a_better_count: "times better",
+  eta2: "share explained", omega2: "share explained (adj.)", share_of_reliable_variance: "share of reliable spread",
+  median_group_size: "median group size", difference: "difference", indistinguishable: "can merge", score: "score",
+  n_comparisons: "comparisons", deviation: "own deviation"};
+const ANALYSES = [["groups", "Average score per group", "by"], ["hierarchy", "Nested ranking (e.g. region, then neighborhood)", "levels"],
+                  ["head-to-head", "Group vs group: who's judged better", "by"], ["compare-groupings", "Which grouping explains the most", "multi"],
+                  ["merge-candidates", "Neighboring groups that can't be told apart", "by"]];
+
+async function analysisPanel(enc) {
+  const box = document.getElementById("an");
+  let cols = [];
+  try { cols = (await get(`/api/campaigns/${enc}/columns`)).columns; } catch (e) { /* not initialized yet */ }
+  if (!cols.length) {
+    box.innerHTML = `<p class="muted small">Grouping needs columns such as neighborhood or style from a CAMA extract. This campaign is photos-only; the command-line <code>analyze</code> tool also takes a CSV of parcel ids and groups.</p>`;
+    return;
+  }
+  const opts = cols.map((c) => `<option>${esc(c)}</option>`).join("");
+  box.innerHTML = `<div class="row"><select id="an-tool" aria-label="Analysis">${ANALYSES.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select>
+    <select id="an-a" aria-label="Group by">${opts}</select><select id="an-b" aria-label="Then by"><option value="">(then by…)</option>${opts}</select>
+    <button class="primary" id="an-go">Run</button></div><p class="small muted" id="an-help"></p><div id="an-out"></div>`;
+  const help = () => {
+    const kind = ANALYSES.find((a) => a[0] === document.getElementById("an-tool").value)[2];
+    document.getElementById("an-b").style.display = kind === "by" && document.getElementById("an-tool").value !== "merge-candidates" ? "none" : "";
+    document.getElementById("an-help").textContent = kind === "levels" ? "First column = top level (e.g. region), second = inside it (e.g. neighborhood)."
+      : kind === "multi" ? "Compares the two columns you pick." : document.getElementById("an-tool").value === "merge-candidates" ? "Optional second column: only compare groups inside the same parent." : "";
+  };
+  document.getElementById("an-tool").onchange = help; help();
+  document.getElementById("an-go").onclick = async () => {
+    const tool = document.getElementById("an-tool").value, a = document.getElementById("an-a").value, b = document.getElementById("an-b").value;
+    const body = {tool, max_rows: 100};
+    if (tool === "hierarchy") body.levels = [a, b].filter(Boolean).join(",");
+    else if (tool === "compare-groupings") body.by = [a, b].filter(Boolean).join(",");
+    else { body.by = a; if (tool === "merge-candidates" && b) body.within = b; }
+    const out = document.getElementById("an-out"); out.innerHTML = `<p class="muted">Working…</p>`;
+    try {
+      const r = await post(`/api/campaigns/${enc}/analyze`, body);
+      let h = "";
+      if (r.tables) for (const [lev, rows] of Object.entries(r.tables)) h += `<h3>${esc(lev)}</h3>` + table(rows.slice(0, 30), null, {labels: ALABELS});
+      else h = table(r.table.slice(0, 50), null, {labels: ALABELS});
+      if (r.groups_disconnected) h = `<div class="note warn">${r.groups_disconnected} group(s) aren't linked to the rest by comparisons yet; their scores aren't comparable.</div>` + h;
+      out.innerHTML = h + `<p class="small muted">${fmt(r.rows_total)} rows.</p>`;
+    } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+  };
+}
+
+// ---------- router ----------
+function route() {
+  clearTimers();
+  const h = location.hash || "#/";
+  document.querySelectorAll("nav a").forEach((a) => a.classList.remove("on"));
+  const mark = (k) => { const a = document.querySelector(`nav a[data-nav=${k}]`); if (a) { a.classList.add("on"); a.setAttribute("aria-current", "page"); } };
+  document.querySelectorAll("nav a").forEach((a) => a.removeAttribute("aria-current"));
+  if (h.startsWith("#/c/")) { viewCampaign(decodeURIComponent(h.slice(4))); }
+  else if (h === "#/new") { mark("new"); W.step = Math.min(W.step, STEPS.length - 1); renderWizard(); }
+  else if (h === "#/machine") { mark("machine"); viewMachine(); }
+  else { mark("list"); viewList(); }
+}
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

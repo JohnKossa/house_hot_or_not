@@ -35,7 +35,9 @@ import pandas as pd
 def load_seed(cfg: dict, hash_photos: bool = True) -> pd.DataFrame:
     cols, paths = cfg["columns"], cfg["paths"]
     src = paths["seed_file"]
-    raw = pd.read_csv(src, encoding="utf-8-sig", dtype={cols["id"]: str}, low_memory=False)
+    # codes are text: a numeric-looking neighborhood (91010) must not become "91010.0"
+    text_cols = {cols[k]: str for k in ("id", "neighborhood") if cols.get(k)}
+    raw = pd.read_csv(src, encoding="utf-8-sig", dtype=text_cols, low_memory=False)
 
     def col(key):
         name = cols.get(key) or ""

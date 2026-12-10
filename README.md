@@ -257,3 +257,28 @@ uv run python -m hotornot.probe_cli checkset-build --candidates data\checkset_ca
 
 The bundled set lives in `hotornot\checkset\` once the final picks are in;
 until then pass `--checkset FOLDER`. Check: `tests/selftest_check.py` (no GPU).
+
+### Desktop app (setup wizard + dashboard)
+
+```powershell
+uv run python -m hotornot.webapp            # opens the app in your browser; keep the window open
+```
+
+A local web page served on 127.0.0.1 only: no network port is opened to the
+outside, and the page and API need the one-time key in the launch link (so
+other web pages in the same browser can't call it). It never sends anything
+anywhere; the only network use is a model download you start yourself.
+
+- **New campaign** walks through: photo folder (named by parcel id) with a quick
+  check; optional CAMA extract with column guessing, a coded-grade order, and
+  validation; this computer's GPU and a model size; weights download and the
+  self-test; question, visibility check, sample and run limit with a time
+  estimate; review and create.
+- **Campaign dashboard**: live state and progress, start / pause (optionally
+  freeing the GPU) / resume / finish batch / stop, top and bottom rankings,
+  grouping analyses on CAMA columns, recent activity and the setup report.
+- **This computer**: the `doctor` report.
+
+Runs keep going when the app is closed (they are separate processes). The app,
+the CLI and the MCP server share one service layer (`hotornot/service.py`).
+Check: `tests/webapp_check.py` (no GPU, no network).

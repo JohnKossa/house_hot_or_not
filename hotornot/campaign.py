@@ -317,7 +317,7 @@ def init_campaign(cdir: Path, log=print) -> dict:
                  f"max_pixels {spec.max_pixels}; scale {prompt_id}" + (f"; screen {screen_pid}" if screen_pid else ""))
     est_calls = spec.max_calls or int(n_total * 8 / 2)
     lines.append(f"photos registered: {added:,} new, {n_total:,} in the campaign")
-    dur = lambda s: f"{s / 3600:.1f} h" if s >= 3600 else f"{s / 60:.0f} min"
+    dur = lambda s: f"{s / 3600:.1f} h" if s >= 3600 else f"{s / 60:.0f} min" if s >= 60 else "under a minute"
     lines.append(f"estimate: ~{est_calls:,} pair calls (k ~ 8 per photo) at ~2.4 s each on the standard "
                  f"profile = ~{dur(est_calls * 2.4)} of GPU time, plus ~{dur(n_total * 1.0)} of screens")
     lines.append(f"issues: {len(issues)} (see outputs/photo_issues.csv)" if issues else "issues: none")

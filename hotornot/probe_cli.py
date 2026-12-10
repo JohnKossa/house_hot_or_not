@@ -166,6 +166,16 @@ def _campaign_cmd(args, log) -> dict:
         if not out["passed"]:
             out["_exit"] = 1
         return out
+    if args.cmd == "fetch-weights":
+        from huggingface_hub import snapshot_download
+        from .campaign import PROFILES
+        if args.profile not in PROFILES:
+            raise LookupError(f"unknown profile {args.profile!r}; one of {', '.join(PROFILES)}")
+        model = PROFILES[args.profile]["model"]
+        log(f"fetching {model} (skipped if already cached) ...")
+        path = snapshot_download(model)
+        log(f"ready: {path}")
+        return {"profile": args.profile, "model": model, "path": str(path)}
     if args.cmd == "checkset-build":
         from .selftest import build_checkset
         ung = tuple(x.strip() for x in args.ungated.split(",") if x.strip())
@@ -416,11 +426,15 @@ def main(argv=None) -> int:
     p23.add_argument("--version", required=True, help="e.g. checkset.v1")
     p23.add_argument("--ungated", default="", help="groups reported but not required to pass, comma list")
 
+    p24 = jflag(sub.add_parser("fetch-weights", help="download a profile's model weights from Hugging Face "
+                                                     "(the only network use; skipped when cached)"))
+    p24.add_argument("--profile", default="standard")
+
     args = ap.parse_args(argv)
 
     campaign_cmds = ("campaign-new", "campaign-init", "campaign-run", "campaign-import",
                      "campaign-control", "campaign-status", "analyze", "doctor", "selftest",
-                     "checkset-build")
+                     "checkset-build", "fetch-weights")
     if args.cmd in campaign_cmds:
         import sys
         as_json = bool(getattr(args, "json", False))
