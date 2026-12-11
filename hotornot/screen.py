@@ -10,10 +10,10 @@ once (keyed on the photo's content hash) and repeats are free.
 from __future__ import annotations
 
 import math
-import time
 from pathlib import Path
 from typing import Optional
 
+from .clock import awake_seconds
 from .store import Store
 
 
@@ -46,12 +46,12 @@ class RecordingScreen:
         self.misses += 1
         from .pair_judge import load_image  # lazy: pulls in torch
         scorer = getattr(self.judge, "scorer", self.judge)
-        t0 = time.perf_counter()
+        t0 = awake_seconds()
         d = scorer.score(load_image(image, self.max_pixels), self.screen.text, ["Yes", "No"])
         ly, ln = d.logits["Yes"], d.logits["No"]
         self.store.add_screen(run_id=self.run_id, prompt_id=self.prompt_id, folio_id=folio_id,
                               photo_sha256=ph, judge_id=self.judge_id, max_pixels=self.max_pixels,
-                              logit_yes=ly, logit_no=ln, seconds=time.perf_counter() - t0)
+                              logit_yes=ly, logit_no=ln, seconds=awake_seconds() - t0)
         return ly, ln
 
     def p_yes(self, image, folio_id=None, temperature: float = 1.0) -> float:

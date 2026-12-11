@@ -40,6 +40,7 @@ from typing import Optional, Protocol
 import numpy as np
 import pandas as pd
 
+from .clock import awake_seconds
 from .fit import fit
 from .schedule import SchedulerConfig, judged_pairs, plan_batch, state_from_fit
 from .store import Store, _now
@@ -327,10 +328,10 @@ class RecordingScreener:
 
     def screen(self, photo):
         before = self.rec.misses
-        t0 = time.perf_counter()
+        t0 = awake_seconds()
         self.rec.logits(photo["path"], photo["folio_id"])
         miss = self.rec.misses > before
-        return (not miss), (time.perf_counter() - t0 if miss else 0.0)
+        return (not miss), (awake_seconds() - t0 if miss else 0.0)
 
     def bind(self, run_id: int):
         self.rec.run_id = run_id
@@ -390,7 +391,16 @@ class Runner:
         }
         tmp = self.heartbeat.with_suffix(".tmp")
         tmp.write_text(json.dumps(beat, indent=2, default=float))
-        os.replace(tmp, self.heartbeat)
+        # On Windows the replace fails while any process (a status reader, antivirus,
+        # the indexer) has the heartbeat open. The heartbeat is advisory and rewritten
+        # every beat, so retry briefly and otherwise skip this one; never stop the run.
+        for delay in (0.05, 0.1, 0.25, 0.5, 1.0):
+            try:
+                os.replace(tmp, self.heartbeat)
+                return
+            except PermissionError:
+                time.sleep(delay)
+        self.log(f"heartbeat not updated ({self.heartbeat.name} is held open by another process); will retry next beat")
 
     def _poll_control(self):
         rows = self.store.conn.execute(

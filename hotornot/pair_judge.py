@@ -12,13 +12,13 @@ can serve both single-image and pair questions.
 from __future__ import annotations
 
 import math
-import time
 from pathlib import Path
 from typing import Optional, Union
 
 import torch
 from PIL import Image
 
+from .clock import awake_seconds
 from .scorer import DecisionScorer
 
 from .decision import PairDecision
@@ -121,7 +121,7 @@ class PairJudge:
         layout: str = "images-first",
     ) -> PairDecision:
         """One ordered comparison: `first` is shown as Image A, `second` as B."""
-        t0 = time.perf_counter()
+        t0 = awake_seconds()
         img_a = load_image(first, self.max_pixels)
         img_b = load_image(second, self.max_pixels)
         messages = [
@@ -150,7 +150,7 @@ class PairJudge:
             probabilities={key: probs[i].item() for i, (_, _, key) in enumerate(menu)},
             logits={key: label_logits[i].item() for i, (_, _, key) in enumerate(menu)},
             temperature=temperature,
-            seconds=time.perf_counter() - t0,
+            seconds=awake_seconds() - t0,
         )
 
     # -- single image (for cross-checking pair answers) -----------------------
